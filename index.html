@@ -82,19 +82,18 @@
       stroke-width: 2;
     }
 
-    /* Glassmorphic Info Panel (Floats to the left of the button) */
     .info-panel {
       position: fixed;
       top: 24px;
       right: 84px; /* Placed next to the 48px button + spacing */
-      width: 540px;
+      width: 400px;
       max-width: calc(100vw - 120px); /* Responsive on mobile viewports */
       z-index: 100;
       
       background: rgba(15, 15, 30, 0.75);
       border: 1px solid rgba(255, 255, 255, 0.2);
-      border-radius: 16px;
-      padding: 1rem 1.25rem;
+      border-radius: 14px;
+      padding: 0.6rem 0.85rem;
       backdrop-filter: blur(20px);
       -webkit-backdrop-filter: blur(20px);
       box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
@@ -102,7 +101,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 1rem;
+      gap: 0.75rem;
       
       opacity: 1;
       transform: translateX(0);
@@ -122,7 +121,7 @@
     }
 
     .section-title {
-      font-size: 0.7rem;
+      font-size: 0.58rem;
       text-transform: uppercase;
       letter-spacing: 0.1em;
       color: #00f0ff;
@@ -130,7 +129,7 @@
     }
 
     .section-value {
-      font-size: 0.95rem;
+      font-size: 0.8rem;
       font-weight: 600;
       color: #ffffff;
       font-family: monospace;
@@ -159,12 +158,11 @@
       padding-left: 0.75rem;
     }
 
-    /* Rotating Compass Indicator */
     .compass-rose {
-      width: 48px;
-      height: 48px;
+      width: 36px;
+      height: 36px;
       border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.3);
+      border: 1.5px solid rgba(255, 255, 255, 0.3);
       position: relative;
       display: flex;
       align-items: center;
@@ -176,17 +174,17 @@
     .compass-rose::before {
       content: 'N';
       position: absolute;
-      top: 2px;
-      font-size: 0.6rem;
+      top: 1px;
+      font-size: 0.5rem;
       font-weight: bold;
       color: #ff007f;
     }
 
     .compass-needle {
-      width: 4px;
-      height: 24px;
+      width: 3px;
+      height: 18px;
       background: linear-gradient(to bottom, #ff007f 50%, #00f0ff 50%);
-      border-radius: 2px;
+      border-radius: 1.5px;
     }
 
     /* Floating Switch Camera Button at Bottom Center */
@@ -692,24 +690,18 @@
         <span class="section-title">📍 GPS LOKASI</span>
         <span class="section-value" id="valLat">Lat: -</span>
         <span class="section-value" id="valLng">Lng: -</span>
-        <span class="section-value" id="valAcc" style="font-size:0.65rem; color:rgba(255,255,255,0.45);">Akurasi: -</span>
+        <span class="section-value" id="valAcc" style="font-size:0.58rem; color:rgba(255,255,255,0.45);">Akurasi: -</span>
       </div>
 
-      <!-- CV Ready Status Indicator -->
-      <div class="info-section" style="border-left: 1px solid rgba(255, 255, 255, 0.15); padding-left: 0.75rem; min-width: 110px;">
-        <span class="section-title">💻 CV ENGINE</span>
-        <span id="cvStatus" style="font-size: 0.85rem; font-weight: bold; color: #39ff14; display: inline-flex; align-items: center; gap: 6px;">
-          <span class="status-dot" id="cvStatusDot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>
-          ⚡ Active
-        </span>
-      </div>
+      <!-- Hidden CV engine indicator to keep JavaScript stable -->
+      <span id="cvStatus" style="display: none;"></span>
 
       <!-- Compass & Direction -->
       <div class="compass-container">
         <div class="info-section" style="text-align: right; min-width: 140px;">
           <span class="section-title">🧭 ARAH KAMERA</span>
           <span class="section-value" id="valDirection" style="color: #ff007f;">Mencari...</span>
-          <span class="section-value" id="valDegrees" style="font-size:0.75rem;">-°</span>
+          <span class="section-value" id="valDegrees" style="font-size:0.65rem;">-°</span>
         </div>
         <div class="compass-rose" id="compassRose">
           <div class="compass-needle"></div>
