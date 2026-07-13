@@ -2,383 +2,1468 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AuraAR Studio - Dynamic WebAR Creator</title>
-  <link rel="stylesheet" href="styles.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>AuraAR - HD Camera, GPS & Compass</title>
   
-  <!-- A-Frame and MindAR Scripts -->
+  <!-- Load A-Frame and MindAR Scripts in Head -->
   <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #000000;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    #cameraStream {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+
+    /* Toggle UI Panel Visibility Button (Floating fixed top right) */
+    #btnToggleUI {
+      position: fixed;
+      top: 24px;
+      right: 24px;
+      z-index: 200;
+      
+      background: rgba(15, 15, 30, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+      
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      cursor: pointer;
+      
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #btnToggleUI:hover {
+      background: rgba(255, 255, 255, 0.2);
+      border-color: #00f0ff;
+      color: #00f0ff;
+      box-shadow: 0 0 15px rgba(0, 240, 255, 0.3);
+      transform: scale(1.05);
+    }
+
+    #btnToggleUI:active {
+      transform: scale(0.95);
+    }
+
+    #btnToggleUI svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+    }
+
+    /* Glassmorphic Info Panel (Floats to the left of the button) */
+    .info-panel {
+      position: fixed;
+      top: 24px;
+      right: 84px; /* Placed next to the 48px button + spacing */
+      width: 540px;
+      max-width: calc(100vw - 120px); /* Responsive on mobile viewports */
+      z-index: 100;
+      
+      background: rgba(15, 15, 30, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 16px;
+      padding: 1rem 1.25rem;
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      
+      opacity: 1;
+      transform: translateX(0);
+      transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* Collapsed state slides ONLY the panel offscreen to the right */
+    .info-panel.collapsed {
+      opacity: 0;
+      transform: translateX(calc(100% + 100px));
+    }
+
+    .info-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .section-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #00f0ff;
+      font-weight: 700;
+    }
+
+    .section-value {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #ffffff;
+      font-family: monospace;
+    }
+
+    /* Glowing Status Dot Keyframe */
+    @keyframes pulseGlow {
+      0% { transform: scale(0.9); opacity: 0.5; }
+      50% { transform: scale(1.15); opacity: 1; }
+      100% { transform: scale(0.9); opacity: 0.5; }
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulseGlow 1.5s infinite;
+    }
+
+    .compass-container {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      border-left: 1px solid rgba(255, 255, 255, 0.15);
+      padding-left: 0.75rem;
+    }
+
+    /* Rotating Compass Indicator */
+    .compass-rose {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 0.1s ease-out;
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .compass-rose::before {
+      content: 'N';
+      position: absolute;
+      top: 2px;
+      font-size: 0.6rem;
+      font-weight: bold;
+      color: #ff007f;
+    }
+
+    .compass-needle {
+      width: 4px;
+      height: 24px;
+      background: linear-gradient(to bottom, #ff007f 50%, #00f0ff 50%);
+      border-radius: 2px;
+    }
+
+    /* Floating Switch Camera Button at Bottom Center */
+    #btnToggleCamera {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      
+      background: rgba(15, 15, 30, 0.7);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      cursor: pointer;
+      
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #btnToggleCamera:hover {
+      background: rgba(255, 255, 255, 0.25);
+      border-color: #00f0ff;
+      color: #00f0ff;
+      box-shadow: 0 0 20px rgba(0, 240, 255, 0.4);
+      transform: scale(1.08);
+    }
+
+    #btnToggleCamera:active {
+      transform: scale(0.92);
+    }
+
+    #btnToggleCamera svg {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+    }
+
+    /* Floating Add Marker / Plane Scan Button at Bottom Left */
+    #btnToggleAddMarker {
+      position: fixed;
+      bottom: 40px;
+      left: 40px;
+      z-index: 100;
+      
+      background: rgba(15, 15, 30, 0.7);
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      color: #ffffff;
+      
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      cursor: pointer;
+      
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #btnToggleAddMarker.active {
+      background: #39ff14;
+      border-color: #39ff14;
+      color: #000000;
+      box-shadow: 0 0 20px rgba(57, 255, 20, 0.6);
+    }
+
+    #btnToggleAddMarker:hover {
+      transform: scale(1.08);
+    }
+
+    #btnToggleAddMarker:active {
+      transform: scale(0.92);
+    }
+
+    #btnToggleAddMarker svg {
+      width: 28px;
+      height: 28px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+    }
+
+    /* Modal / Sensor Activation Panel */
+    .sensor-prompt {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(15, 15, 30, 0.95);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 20px;
+      padding: 2rem;
+      text-align: center;
+      width: 90%;
+      max-width: 380px;
+      z-index: 1000;
+      backdrop-filter: blur(20px);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+
+    .sensor-prompt h3 {
+      color: #00f0ff;
+      margin-bottom: 0.75rem;
+      font-size: 1.2rem;
+      font-family: sans-serif;
+    }
+
+    .sensor-prompt p {
+      color: rgba(255, 255, 255, 0.8);
+      font-size: 0.85rem;
+      line-height: 1.4;
+      margin-bottom: 1.5rem;
+      font-family: sans-serif;
+    }
+
+    .sensor-prompt button {
+      background: #00f0ff;
+      color: #000000;
+      border: none;
+      border-radius: 12px;
+      padding: 0.75rem 1.5rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: sans-serif;
+    }
+
+    .sensor-prompt button:hover {
+      box-shadow: 0 0 15px rgba(0,240,255,0.5);
+    }
+
+    /* Unsecured HTTP warning popup */
+    #warningBanner {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(20, 10, 10, 0.95);
+      border: 1px solid #ff007f;
+      border-radius: 16px;
+      padding: 2rem;
+      text-align: center;
+      width: 90%;
+      max-width: 400px;
+      z-index: 1000;
+      box-shadow: 0 0 30px rgba(255, 0, 127, 0.4);
+    }
+
+    #warningBanner h3 {
+      color: #ff007f;
+      font-size: 1.25rem;
+      margin-bottom: 0.75rem;
+      font-family: sans-serif;
+    }
+
+    #warningBanner p {
+      font-family: sans-serif;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.8);
+      margin-bottom: 1.25rem;
+    }
+
+    #warningBanner button {
+      background: #ff007f;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 0.6rem 1.2rem;
+      font-weight: bold;
+      cursor: pointer;
+      font-family: sans-serif;
+    }
+
+    /* Shutter button */
+    #btnSnapTarget {
+      display: none;
+      position: fixed;
+      bottom: 40px;
+      left: calc(50% - 80px);
+      z-index: 100;
+      
+      background: #00f0ff;
+      border: none;
+      color: #000000;
+      
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      cursor: pointer;
+      
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 25px rgba(0, 240, 255, 0.5);
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      outline: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #btnSnapTarget:hover {
+      background: #ffffff;
+      box-shadow: 0 0 30px rgba(255, 255, 255, 0.6);
+      transform: scale(1.08);
+    }
+
+    #btnSnapTarget:active {
+      transform: scale(0.92);
+    }
+
+    #btnSnapTarget svg {
+      width: 28px;
+      height: 28px;
+    }
+
+    /* Shutter Target Guide Frame */
+    #targetGuide {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 70%;
+      height: 50%;
+      border: 3px dashed #00f0ff;
+      border-radius: 16px;
+      box-shadow: 0 0 20px rgba(0,240,255,0.2), inset 0 0 100px rgba(0,0,0,0.4);
+      pointer-events: none;
+      z-index: 10;
+      align-items: center;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+
+    #targetGuide span {
+      color: #00f0ff;
+      font-weight: bold;
+      font-size: 0.85rem;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      text-shadow: 0 2px 8px rgba(0,0,0,0.8);
+      background: rgba(15, 15, 30, 0.6);
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(0, 240, 255, 0.3);
+    }
+
+    /* Fullscreen editor wrapper */
+    #editorContainer {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #07070f;
+      z-index: 500;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #editorContainer h3 {
+      color: #00f0ff;
+      margin-top: 24px;
+      font-size: 1.1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.15em;
+      text-shadow: 0 0 10px rgba(0,240,255,0.3);
+    }
+
+    .editor-canvas-wrapper {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 24px;
+    }
+
+    #editorCanvas {
+      max-width: 100%;
+      max-height: 70vh;
+      box-shadow: 0 12px 40px rgba(0,0,0,0.8);
+      border: 1.5px solid rgba(255,255,255,0.15);
+      border-radius: 12px;
+      cursor: crosshair;
+      touch-action: none; /* disable browser scrolling while dragging */
+    }
+
+    .editor-buttons {
+      margin-bottom: 40px;
+      display: flex;
+      gap: 20px;
+    }
+
+    .editor-btn {
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-family: sans-serif;
+      cursor: pointer;
+      transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+      outline: none;
+      font-size: 0.9rem;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    #btnCancelCrop {
+      background: rgba(255, 0, 127, 0.15);
+      border: 1.5px solid #ff007f;
+      color: #ff007f;
+    }
+
+    #btnCancelCrop:hover {
+      background: #ff007f;
+      color: #ffffff;
+      box-shadow: 0 0 15px rgba(255,0,127,0.4);
+    }
+
+    #btnApplyCrop {
+      background: #39ff14;
+      border: none;
+      color: #000000;
+      box-shadow: 0 0 20px rgba(57, 255, 20, 0.4);
+    }
+
+    #btnApplyCrop:hover {
+      background: #ffffff;
+      box-shadow: 0 0 25px rgba(255,255,255,0.6);
+      transform: scale(1.04);
+    }
+
+    /* Floating Preview Dialog */
+    #previewModal {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(15,15,30,0.95);
+      border: 1.5px solid rgba(0,240,255,0.3);
+      border-radius: 24px;
+      padding: 24px;
+      width: 90%;
+      max-width: 440px;
+      z-index: 1000;
+      backdrop-filter: blur(25px);
+      -webkit-backdrop-filter: blur(25px);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+      text-align: center;
+    }
+
+    #previewModal h3 {
+      color: #39ff14;
+      font-size: 1.25rem;
+      margin-bottom: 16px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+
+    .preview-box {
+      background: #04040a;
+      border-radius: 16px;
+      padding: 12px;
+      margin-bottom: 24px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      max-height: 280px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    #previewImage {
+      max-width: 100%;
+      max-height: 250px;
+      object-fit: contain;
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+
+    .preview-buttons {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+    }
+
+    .preview-btn {
+      padding: 12px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: sans-serif;
+    }
+
+    #btnClosePreview {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #ffffff;
+    }
+
+    #btnClosePreview:hover {
+      background: rgba(255,255,255,0.2);
+    }
+
+    #btnSaveMarker {
+      background: #39ff14;
+      border: none;
+      color: #000000;
+      box-shadow: 0 0 15px rgba(57, 255, 20, 0.4);
+    }
+
+    #btnSaveMarker:hover {
+      background: #ffffff;
+      box-shadow: 0 0 20px rgba(255,255,255,0.5);
+    }
+
+    #btnSaveMarker:disabled {
+      background: #555555;
+      color: #aaaaaa;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+
+    /* AR Mode Hint overlay */
+    #arHint {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 80%;
+      max-width: 320px;
+      background: rgba(15, 15, 30, 0.85);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      border-radius: 16px;
+      padding: 20px;
+      text-align: center;
+      z-index: 50;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      pointer-events: none;
+    }
+
+    #arHintText {
+      color: #ffffff;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      font-family: sans-serif;
+    }
+  </style>
 </head>
 <body>
 
-  <div class="app-container" id="appContainer">
-    <!-- Header -->
-    <header class="app-header">
-      <div class="brand">
-        <div class="brand-logo">A</div>
-        <h1 class="brand-title">AuraAR Studio</h1>
-        <span class="brand-badge">Image Target Edition</span>
-      </div>
-      
-      <div class="system-status">
-        <div class="status-indicator">
-          <div class="status-dot active" id="compilerStatus"></div>
-          <span>MindAR Compiler</span>
-        </div>
-        <div class="status-indicator">
-          <div class="status-dot" id="cameraStatus"></div>
-          <span id="cameraStatusText">Camera Inactive</span>
-        </div>
-        
-        <div class="camera-source-selector" style="display: flex; align-items: center; gap: 0.4rem; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: 20px; padding: 0.25rem 0.75rem; height: 38px;">
-          <span style="font-size: 0.8rem; color: var(--text-secondary); font-weight: 500; white-space: nowrap;">Camera Input:</span>
-          <select id="selectCameraInput" style="background: transparent; border: none; color: #fff; font-family: var(--font-display); font-size: 0.85rem; font-weight: 600; cursor: pointer; outline: none; padding-right: 0.5rem;">
-            <option value="webcam" style="background: var(--bg-primary); color: #fff;">Real Webcam</option>
-            <option value="emulate-marker" style="background: var(--bg-primary); color: #fff;">Emulator (Auto Target)</option>
-            <option value="emulate-video" style="background: var(--bg-primary); color: #fff;">Emulator (Upload Video)</option>
-          </select>
-        </div>
-        
-        <div class="mode-toggle-group">
-          <button class="btn-mode active" id="btnModeEditor">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-            Studio Editor
-          </button>
-          <button class="btn-mode" id="btnModeAR" disabled>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-            Launch AR Engine
-          </button>
-        </div>
-      </div>
-    </header>
 
-    <!-- Workspace Main Panel -->
-    <main class="workspace" id="workspaceMain">
-      
-      <!-- Left Panel: Creator Workspace -->
-      <section class="panel-editor">
-        
-        <!-- Step 1: Capture Target -->
-        <div class="glass-card" id="cardCapture">
-          <h2 class="card-title">
-            <span>1. Capture Target Image</span>
-            <span class="number">Webcam/File</span>
-          </h2>
-          
-          <div class="capture-box">
-            <!-- Video Preview Grid -->
-            <div class="video-container" id="videoContainer">
-              <video class="video-element" id="webcamVideo" autoplay playsinline></video>
-              <div class="camera-overlay">
-                <div class="focus-square"></div>
-              </div>
-            </div>
-            
-            <div class="capture-controls">
-              <button class="btn-primary" id="btnStartCamera">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-                Activate Camera
-              </button>
-              <button class="btn-primary" id="btnCapture" style="display: none;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
-                Snap Marker
-              </button>
-              <button class="btn-secondary" id="btnUploadTrigger">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                Upload File
-              </button>
-              <input type="file" id="fileInput" accept="image/*" style="display: none;">
-            </div>
-          </div>
-        </div>
-        
-        <!-- Step 2: Tidy It Up / Image Processing -->
-        <div class="glass-card" id="cardEditor">
-          <h2 class="card-title">
-            <span>2. Tidy and Optimize</span>
-            <span class="number">Image Filters</span>
-          </h2>
-          
-          <div class="editor-layout">
-            <!-- Canvas Preview -->
-            <div style="display: flex; flex-direction: column; gap: 0.5rem; flex: 1;">
-              <div class="editor-canvas-container" id="canvasContainer">
-                <canvas class="editor-canvas" id="editorCanvas"></canvas>
-                <div class="editor-placeholder" id="editorPlaceholder">
-                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                  <span>Capture a marker to view editor</span>
-                </div>
-              </div>
-              
-              <!-- Edit Tools Bar -->
-              <div class="filter-btn-grid" id="editToolsBar" style="display: none; width: 100%;">
-                <button class="btn-secondary" id="btnCropMode" style="font-size: 0.8rem; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path></svg>
-                  Crop Target
-                </button>
-                <button class="btn-secondary" id="btnWarpMode" style="font-size: 0.8rem; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="M21 3l-7 7"></path><path d="M3 21l7-7"></path></svg>
-                  Skew Warp
-                </button>
-              </div>
-              
-              <!-- Edit Active Actions Bar -->
-              <div class="filter-btn-grid" id="editActionsBar" style="display: none; width: 100%;">
-                <button class="btn-primary" id="btnApplyEdit" style="background: var(--accent-pink); font-size: 0.8rem; height: 36px;">Apply</button>
-                <button class="btn-secondary" id="btnCancelEdit" style="font-size: 0.8rem; height: 36px;">Cancel</button>
-              </div>
-            </div>
-            
-            <!-- Process Controls -->
-            <div class="editor-controls">
-              <div class="control-group">
-                <label class="control-label" for="sliderContrast">
-                  <span>Contrast</span>
-                  <span class="control-value" id="valContrast">1.0x</span>
-                </label>
-                <input type="range" class="slider-input" id="sliderContrast" min="0.5" max="3" step="0.1" value="1">
-              </div>
-              
-              <div class="control-group">
-                <label class="control-label" for="sliderBrightness">
-                  <span>Brightness</span>
-                  <span class="control-value" id="valBrightness">0</span>
-                </label>
-                <input type="range" class="slider-input" id="sliderBrightness" min="-60" max="60" step="5" value="0">
-              </div>
-              
-              <div class="filter-btn-grid">
-                <button class="btn-secondary" id="btnSharpen">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon><line x1="12" y1="22" x2="12" y2="12"></line><line x1="12" y1="12" x2="22" y2="8.5"></line><line x1="12" y1="12" x2="2" y2="8.5"></line></svg>
-                  Sharpen Edges
-                </button>
-                <button class="btn-secondary" id="btnBinarize">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 2v20"></path></svg>
-                  Binarize (B&W)
-                </button>
-              </div>
-              
-              <div class="toggle-switch">
-                <span class="switch-label">Grayscale View</span>
-                <label class="switch">
-                  <input type="checkbox" id="toggleGrayscale">
-                  <span class="slider"></span>
-                </label>
-              </div>
-              
-              <button class="btn-secondary" id="btnResetFilters" style="margin-top: auto;">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 2v6h6M21.5 22v-6h-6"></path><path d="M22 11.5A10 10 0 0 0 3.2 7.2L2.5 8M2 12.5a10 10 0 0 0 18.8 4.2l.7-.7"></path></svg>
-                Reset Image Filters
-              </button>
-            </div>
-          </div>
-        </div>
-        
-        <!-- Step 3: AR Object Configuration -->
-        <div class="glass-card" id="cardModelConfig">
-          <h2 class="card-title">
-            <span>3. Set AR 3D Overlay</span>
-            <span class="number">Virtual Object</span>
-          </h2>
-          
-          <div class="config-grid">
-            <div class="control-group">
-              <label class="control-label" for="selectObjectType">Overlay Type</label>
-              <select class="form-select" id="selectObjectType">
-                <option value="box">3D Cube</option>
-                <option value="sphere">3D Sphere</option>
-                <option value="torus">3D Torus (Donut)</option>
-                <option value="cylinder">3D Cylinder</option>
-                <option value="text">3D Text Label</option>
-                <option value="model-dino">glTF Dino (Model)</option>
-                <option value="model-helmet">glTF SciFi Helmet</option>
-              </select>
-            </div>
-            
-            <div class="control-group" id="groupTextContent" style="display: none;">
-              <label class="control-label" for="inputTextContent">Text Text</label>
-              <input type="text" class="form-input" id="inputTextContent" value="AuraAR">
-            </div>
-            
-            <div class="control-group" id="groupColor">
-              <label class="control-label" for="colorPicker">Object Color</label>
-              <div class="color-picker-wrapper">
-                <input type="color" class="color-input" id="colorPicker" value="#00f0ff">
-                <span id="colorHexText" style="font-size: 0.85rem; font-family: monospace;">#00f0ff</span>
-              </div>
-            </div>
-            
-            <div class="control-group">
-              <label class="control-label" for="selectAnimation">Animation</label>
-              <select class="form-select" id="selectAnimation">
-                <option value="spin">Spin Rotation</option>
-                <option value="bounce">Bounce Up & Down</option>
-                <option value="float">Smooth Float</option>
-                <option value="spin-bounce">Spin & Bounce</option>
-                <option value="none">Static (No Motion)</option>
-              </select>
-            </div>
-            
-            <div class="control-group">
-              <label class="control-label" for="sliderObjectScale">
-                <span>Overlay Scale</span>
-                <span class="control-value" id="valObjectScale">0.5x</span>
-              </label>
-              <input type="range" class="slider-input" id="sliderObjectScale" min="0.1" max="2.0" step="0.1" value="0.5">
-            </div>
-          </div>
-          
-          <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end;">
-            <button class="btn-primary" id="btnCompileTarget" disabled style="width: 100%; justify-content: center; height: 50px;">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
-              Compile & Add to Active Markers
-            </button>
-          </div>
-        </div>
-        
-      </section>
-      
-      <!-- Right Panel: Active Library & Scene Tester -->
-      <section class="panel-library">
-        
-        <div class="glass-card" style="flex: 1; display: flex; flex-direction: column; min-height: 400px;">
-          <h2 class="card-title">
-            <span>Active Marker Library</span>
-            <span class="number" id="lblMarkerCount">0 Markers</span>
-          </h2>
-          
-          <!-- Marker Library Grid -->
-          <div class="targets-list" id="targetsList">
-            <!-- Dynamically populated target cards -->
-          </div>
-          
-          <!-- Empty State -->
-          <div class="empty-state" id="libraryEmptyState">
-            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-            <h3>No Markers Created Yet</h3>
-            <p style="font-size: 0.9rem; max-width: 320px;">Use the editor on the left to capture a marker, adjust filters for tracking stability, set your 3D model, and compile it!</p>
-          </div>
-          
-          <!-- Instructions Guide -->
-          <div class="glass-card" style="margin-top: auto; background: rgba(255,255,255,0.01); border-color: rgba(255,255,255,0.03);">
-            <div class="instruction-box">
-              <h4 style="color: var(--accent-blue); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                Quick Setup Guide
-              </h4>
-              <ol>
-                <li>Click <strong>Activate Camera</strong> and align a high-contrast drawing or target in the yellow dashed square, then click <strong>Snap Marker</strong>.</li>
-                <li>Tidy up the marker using filters. <strong>Sharpening</strong> and increasing <strong>Contrast</strong> helps the AR tracking engine detect more anchor points.</li>
-                <li>Select a 3D model overlay, customize its color and scale, and click <strong>Compile & Add</strong>.</li>
-                <li>Once added, click <strong>Launch AR Engine</strong>. Point your camera at your real-world marker, or use the <strong>Reference Sheet</strong> on another device!</li>
-              </ol>
-            </div>
-          </div>
-        </div>
-        
-      </section>
-      
-    </main>
+  <!-- Fullscreen Container where dynamic <a-scene> is injected -->
+  <div id="arSceneContainer" style="display: none; position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 2;"></div>
 
-    <!-- AR Engine Fullscreen Overlay Container -->
-    <div class="ar-overlay-view" id="arOverlayView">
-      
-      <!-- WebAR Loading Screen -->
-      <div class="ar-loading" id="arLoadingScreen">
-        <div class="spinner"></div>
-        <div class="loading-text" id="arLoadingText">Analyzing Target Matrices...</div>
-        <div class="loading-progress-container">
-          <div class="loading-progress-bar" id="arLoadingProgressBar"></div>
-        </div>
-        <p style="color: var(--text-secondary); font-size: 0.85rem;" id="arLoadingProgressText">0% Complete</p>
-      </div>
-      
-      <!-- AR Heads-Up Display Controls -->
-      <div class="ar-hud">
-        <div class="hud-top">
-          <button class="btn-primary btn-danger" id="btnStopAR" style="box-shadow: 0 0 15px rgba(255,50,50,0.3);">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"></path></svg>
-            Exit AR Studio
-          </button>
-          
-          <div class="hud-panel">
-            <span class="status-dot active"></span>
-            <span style="font-weight: 600; font-size: 0.85rem;" id="hudMarkerStatus">Active Targets: 1</span>
-          </div>
-        </div>
-        
-        <div class="hud-bottom">
-          <div class="hud-card">
-            <span class="hud-card-title" id="hudActiveTitle">System Tracking</span>
-            <span class="hud-card-desc" id="hudActiveDesc">Scan your marker image with the camera. Make sure lighting is balanced.</span>
-          </div>
-        </div>
-        
-        <!-- Toggle reference sheet -->
-        <button class="btn-primary btn-drawer-toggle" id="btnDrawerOpen">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
-          Show Test Markers
-        </button>
+  <!-- AR Scanning Hint overlay -->
+  <div id="arHint">
+    <p id="arHintText">Scanning for marker drawing...</p>
+  </div>
+
+  <!-- Primary Application view wrapper -->
+  <div id="mainAppView">
+    <!-- Fullscreen HTML5 Video Feed -->
+    <video id="cameraStream" autoplay playsinline muted></video>
+
+    <!-- Central Guide Frame Overlay -->
+    <div id="targetGuide">
+      <span>Align Target Inside Guide</span>
+    </div>
+
+    <!-- Top Geolocation & Direction Info Panel -->
+    <div class="info-panel" id="infoPanel">
+      <!-- Geolocation -->
+      <div class="info-section">
+        <span class="section-title">📍 GPS LOKASI</span>
+        <span class="section-value" id="valLat">Lat: -</span>
+        <span class="section-value" id="valLng">Lng: -</span>
+        <span class="section-value" id="valAcc" style="font-size:0.65rem; color:rgba(255,255,255,0.45);">Akurasi: -</span>
       </div>
 
-      <!-- Emulator Controls Panel (only visible when emulating camera) -->
-      <div class="emulator-panel" id="emulatorPanel" style="display: none;">
-        <div class="emulator-panel-header">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-          <span>Camera Emulator</span>
-        </div>
-        <div class="emulator-panel-body">
-          <div class="control-group" id="emuGroupTarget">
-            <label class="control-label" for="emuSelectTarget">Emulated Target</label>
-            <select class="form-select" id="emuSelectTarget" style="font-size: 0.8rem; padding: 4px 8px;"></select>
-          </div>
-          <div class="control-group" id="emuGroupVideo" style="display: none;">
-            <label class="control-label" for="emuVideoFile">Upload Mock Video</label>
-            <input type="file" id="emuVideoFile" accept="video/*" class="form-input" style="font-size: 0.8rem; padding: 4px;">
-          </div>
-          <div class="toggle-switch" style="padding: 0.5rem 0.75rem;">
-            <span class="switch-label" style="font-size: 0.8rem;">Simulate Wobble</span>
-            <label class="switch">
-              <input type="checkbox" id="emuToggleWobble" checked>
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div class="control-group" id="emuGroupWobbleSpeed">
-            <label class="control-label" for="emuSliderSpeed">
-              <span>Wobble Speed</span>
-              <span class="control-value" id="emuValSpeed">1.0x</span>
-            </label>
-            <input type="range" class="slider-input" id="emuSliderSpeed" min="0.2" max="3.0" step="0.1" value="1.0">
-          </div>
-        </div>
+      <!-- CV Ready Status Indicator -->
+      <div class="info-section" style="border-left: 1px solid rgba(255, 255, 255, 0.15); padding-left: 0.75rem; min-width: 110px;">
+        <span class="section-title">💻 CV ENGINE</span>
+        <span id="cvStatus" style="font-size: 0.85rem; font-weight: bold; color: #39ff14; display: inline-flex; align-items: center; gap: 6px;">
+          <span class="status-dot" id="cvStatusDot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>
+          ⚡ Active
+        </span>
       </div>
 
-      <!-- Slide out Reference Drawer (for scanning target markers) -->
-      <div class="reference-drawer" id="referenceDrawer">
-        <div class="drawer-header">
-          <h3 style="display: flex; align-items: center; gap: 0.5rem;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-            Scan Sheet
-          </h3>
-          <button class="drawer-close" id="btnDrawerClose">&times;</button>
+      <!-- Compass & Direction -->
+      <div class="compass-container">
+        <div class="info-section" style="text-align: right; min-width: 140px;">
+          <span class="section-title">🧭 ARAH KAMERA</span>
+          <span class="section-value" id="valDirection" style="color: #ff007f;">Mencari...</span>
+          <span class="section-value" id="valDegrees" style="font-size:0.75rem;">-°</span>
         </div>
-        <p style="font-size: 0.8rem; color: var(--text-secondary); line-height: 1.4;">Point your camera at these markers to test. You can show them on your phone, or print them!</p>
-        <div class="drawer-targets-grid" id="drawerTargetsGrid">
-          <!-- Dynamically populated reference images -->
+        <div class="compass-rose" id="compassRose">
+          <div class="compass-needle"></div>
         </div>
       </div>
-      
-      <!-- Sub-container where the dynamically built <a-scene> will be injected -->
-      <div id="arSceneContainer" style="width: 100%; height: 100%;"></div>
-      
+    </div>
+
+    <!-- Toggle UI Button (Floating static top right) -->
+    <button id="btnToggleUI" title="Hide/Show Details">
+      <svg id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+        <circle cx="12" cy="12" r="3"></circle>
+      </svg>
+    </button>
+
+    <!-- Floating Add Marker/Plane Scan Button (Bottom Left) -->
+    <button id="btnToggleAddMarker" title="Toggle Add Marker">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    </button>
+
+    <!-- Floating Shutter Snap Button (Bottom center, visible only when Add Marker active) -->
+    <button id="btnSnapTarget" title="Snap Target Photo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+        <circle cx="12" cy="13" r="4"></circle>
+      </svg>
+    </button>
+
+    <!-- Floating Switch Camera Button (Bottom Center) -->
+    <button id="btnToggleCamera" title="Switch Camera">
+      <svg viewBox="0 0 24 24">
+        <path d="M23 4v6h-6M1 20v-6h6"></path>
+        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+      </svg>
+    </button>
+
+    <!-- Fullscreen Cropper Editor Overlay -->
+    <div id="editorContainer">
+      <h3>Adjust Crop Corners</h3>
+      <div class="editor-canvas-wrapper">
+        <canvas id="editorCanvas"></canvas>
+      </div>
+      <div class="editor-buttons">
+        <button class="editor-btn" id="btnCancelCrop">Cancel</button>
+        <button class="editor-btn" id="btnApplyCrop">Crop & Save</button>
+      </div>
+    </div>
+
+    <!-- Warped Target Preview Dialog -->
+    <div id="previewModal">
+      <h3>Target Flattened</h3>
+      <div class="preview-box">
+        <img id="previewImage" alt="Cropped Marker Preview">
+      </div>
+      <div class="preview-buttons">
+        <button class="preview-btn" id="btnClosePreview">Close</button>
+        <button class="preview-btn" id="btnSaveMarker">Save Marker</button>
+      </div>
+    </div>
+
+    <!-- Sensor Request / Welcome Modal -->
+    <div class="sensor-prompt" id="sensorPrompt">
+      <h3>Sensor Permission Required</h3>
+      <p>This application uses your device's GPS and Compass sensors to calculate camera facing direction and location. Please grant permission when requested.</p>
+      <button id="btnGrantSensors">Allow Sensors</button>
+    </div>
+
+    <!-- Insecure HTTP Warn Banner -->
+    <div id="warningBanner">
+      <h3>Camera API Blocked</h3>
+      <p>Webcam APIs require a secure connection. Please load this page using <strong>HTTPS</strong> or on <strong>localhost</strong>.</p>
+      <button onclick="dismissWarning()">Dismiss</button>
     </div>
   </div>
 
-  <!-- Flash messages -->
-  <div class="flash-message" id="flashMessage">Target added successfully!</div>
+  <script>
+    const video = document.getElementById('cameraStream');
+    const btnToggle = document.getElementById('btnToggleCamera');
+    const btnToggleUI = document.getElementById('btnToggleUI');
+    const infoPanel = document.getElementById('infoPanel');
+    const eyeIcon = document.getElementById('eyeIcon');
+    const btnToggleAddMarker = document.getElementById('btnToggleAddMarker');
+    const btnSnapTarget = document.getElementById('btnSnapTarget');
+    const targetGuide = document.getElementById('targetGuide');
+    const warningBanner = document.getElementById('warningBanner');
+    const cvStatus = document.getElementById('cvStatus');
+    const arHint = document.getElementById('arHint');
+    const arHintText = document.getElementById('arHintText');
+    
+    // Main UI wrapper
+    const mainAppView = document.getElementById('mainAppView');
+    
 
-  <!-- Main JavaScript File -->
-  <script src="app.js"></script>
+    
+    // Editor components
+    const editorContainer = document.getElementById('editorContainer');
+    const editorCanvas = document.getElementById('editorCanvas');
+    const editorCtx = editorCanvas.getContext('2d');
+    const btnCancelCrop = document.getElementById('btnCancelCrop');
+    const btnApplyCrop = document.getElementById('btnApplyCrop');
+    
+    // Preview components
+    const previewModal = document.getElementById('previewModal');
+    const previewImage = document.getElementById('previewImage');
+    const btnClosePreview = document.getElementById('btnClosePreview');
+    const btnSaveMarker = document.getElementById('btnSaveMarker');
+
+    const valLat = document.getElementById('valLat');
+    const valLng = document.getElementById('valLng');
+    const valAcc = document.getElementById('valAcc');
+    const valDirection = document.getElementById('valDirection');
+    const valDegrees = document.getElementById('valDegrees');
+    const compassRose = document.getElementById('compassRose');
+    const sensorPrompt = document.getElementById('sensorPrompt');
+    const btnGrantSensors = document.getElementById('btnGrantSensors');
+
+    let currentStream = null;
+    let currentFacingMode = 'environment'; // environment (back) or user (front)
+    let isUIHidden = false;
+    let isAddMarkerActive = false;
+    let arSceneActive = false;
+    
+    let cropPoints = [];
+    let activeHandleIndex = -1;
+    let capturedImage = new Image();
+
+    // Check secure context
+    if (!window.isSecureContext) {
+      warningBanner.style.display = 'block';
+    }
+
+    // Indonesian & English Direction Mapping
+    function getIndonesianDirection(heading) {
+      const directions = [
+        { label: "Utara (North)", min: 337.5, max: 360 },
+        { label: "Utara (North)", min: 0, max: 22.5 },
+        { label: "Timur Laut (Northeast)", min: 22.5, max: 67.5 },
+        { label: "Timur (East)", min: 67.5, max: 112.5 },
+        { label: "Tenggara (Southeast)", min: 112.5, max: 157.5 },
+        { label: "Selatan (South)", min: 157.5, max: 202.5 },
+        { label: "Barat Daya (Southwest)", min: 202.5, max: 247.5 },
+        { label: "Barat (West)", min: 247.5, max: 292.5 },
+        { label: "Barat Laut (Northwest)", min: 292.5, max: 337.5 }
+      ];
+      
+      const match = directions.find(d => heading >= d.min && heading < d.max);
+      return match ? match.label : "Arah Unknown";
+    }
+
+    // 1. Camera Initialization
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+      }
+
+      const constraints = {
+        video: {
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          facingMode: currentFacingMode
+        },
+        audio: false
+      };
+
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia(constraints);
+        video.srcObject = currentStream;
+      } catch (err) {
+        console.error("Error accessing camera:", err);
+      }
+    }
+
+    btnToggle.addEventListener('click', () => {
+      currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+      if (arSceneActive) {
+        // If AR is active, hot-restart AR with the new camera constraint
+        const savedImg = localStorage.getItem('auraar_marker_img');
+        stopAR();
+        if (savedImg) {
+          autoLaunchAR(savedImg);
+        }
+      } else {
+        startCamera();
+      }
+    });
+
+    // 2. Hide/Show UI Panel Toggle (Slides Panel Out to the Right, Keeps Button Fixed)
+    btnToggleUI.addEventListener('click', () => {
+      isUIHidden = !isUIHidden;
+      infoPanel.classList.toggle('collapsed', isUIHidden);
+      
+      // Update eye icon SVG dynamically (open eye vs crossed-out eye)
+      if (isUIHidden) {
+        eyeIcon.innerHTML = `
+          <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+          <line x1="1" y1="1" x2="23" y2="23"></line>
+        `;
+      } else {
+        eyeIcon.innerHTML = `
+          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+          <circle cx="12" cy="12" r="3"></circle>
+        `;
+      }
+    });
+
+    // 3. Toggle Add Marker (Enables guide overlay & snapshot shutter)
+    btnToggleAddMarker.addEventListener('click', () => {
+      isAddMarkerActive = !isAddMarkerActive;
+      btnToggleAddMarker.classList.toggle('active', isAddMarkerActive);
+      
+      if (isAddMarkerActive) {
+        // Exit AR Mode when opening Maker Creation mode
+        if (arSceneActive) {
+          stopAR();
+        }
+        
+        arHint.style.display = 'none';
+        targetGuide.style.display = 'flex';
+        btnSnapTarget.style.display = 'flex';
+        // Shift camera switch button over
+        btnToggle.style.left = 'calc(50% + 50px)';
+      } else {
+        targetGuide.style.display = 'none';
+        btnSnapTarget.style.display = 'none';
+        // Reset camera switch button position
+        btnToggle.style.left = '50%';
+        
+        // Return to AR mode if we have a saved target
+        const savedImg = localStorage.getItem('auraar_marker_img');
+        if (savedImg) {
+          autoLaunchAR(savedImg);
+        } else {
+          arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
+          arHint.style.display = 'block';
+        }
+      }
+    });
+
+    // 4. Snapshot Shutter Capture
+    btnSnapTarget.addEventListener('click', () => {
+      if (video.readyState === video.HAVE_ENOUGH_DATA) {
+        const streamW = video.videoWidth;
+        const streamH = video.videoHeight;
+        
+        // Match canvas dimensions to webcam resolution
+        editorCanvas.width = streamW;
+        editorCanvas.height = streamH;
+        
+        // Draw frame onto editor canvas
+        editorCtx.drawImage(video, 0, 0, streamW, streamH);
+        
+        // Convert to dataURL & load image element
+        capturedImage.src = editorCanvas.toDataURL('image/png');
+        capturedImage.onload = () => {
+          // Initialize crop corners to line up with the center Guide Frame (70% W, 50% H)
+          const px = (streamW - (streamW * 0.7)) / 2;
+          const py = (streamH - (streamH * 0.5)) / 2;
+          
+          cropPoints = [
+            { x: px, y: py },                     // Top-Left
+            { x: streamW - px, y: py },           // Top-Right
+            { x: streamW - px, y: streamH - py }, // Bottom-Right
+            { x: px, y: streamH - py }            // Bottom-Left
+          ];
+          
+          // Show editor layout
+          editorContainer.style.display = 'flex';
+          drawEditor();
+        };
+      }
+    });
+
+    // Render Editor contents (snapped image, poly border, crop handles)
+    function drawEditor() {
+      editorCtx.drawImage(capturedImage, 0, 0, editorCanvas.width, editorCanvas.height);
+      
+      // Draw quad borders
+      editorCtx.strokeStyle = '#00f0ff';
+      editorCtx.lineWidth = 4;
+      editorCtx.beginPath();
+      editorCtx.moveTo(cropPoints[0].x, cropPoints[0].y);
+      editorCtx.lineTo(cropPoints[1].x, cropPoints[1].y);
+      editorCtx.lineTo(cropPoints[2].x, cropPoints[2].y);
+      editorCtx.lineTo(cropPoints[3].x, cropPoints[3].y);
+      editorCtx.closePath();
+      editorCtx.stroke();
+      
+      // Draw crop handles
+      editorCtx.fillStyle = '#ffffff';
+      editorCtx.strokeStyle = '#00f0ff';
+      editorCtx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) {
+        editorCtx.beginPath();
+        editorCtx.arc(cropPoints[i].x, cropPoints[i].y, 18, 0, 2 * Math.PI); // Large 18px circle for easy mobile touch
+        editorCtx.fill();
+        editorCtx.stroke();
+      }
+    }
+
+    // Drag Handle Helper Functions
+    function getMousePos(canvas, evt) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = evt.touches ? evt.touches[0].clientX : evt.clientX;
+      const clientY = evt.touches ? evt.touches[0].clientY : evt.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    function onStartDrag(evt) {
+      const pos = getMousePos(editorCanvas, evt);
+      for (let i = 0; i < 4; i++) {
+        const dist = Math.hypot(pos.x - cropPoints[i].x, pos.y - cropPoints[i].y);
+        if (dist < 36) { // 36px touch margin
+          activeHandleIndex = i;
+          evt.preventDefault();
+          return;
+        }
+      }
+    }
+
+    function onDrag(evt) {
+      if (activeHandleIndex === -1) return;
+      evt.preventDefault();
+      const pos = getMousePos(editorCanvas, evt);
+      cropPoints[activeHandleIndex].x = Math.max(0, Math.min(editorCanvas.width, pos.x));
+      cropPoints[activeHandleIndex].y = Math.max(0, Math.min(editorCanvas.height, pos.y));
+      drawEditor();
+    }
+
+    function onEndDrag() {
+      activeHandleIndex = -1;
+    }
+
+    // Register Drag Listeners
+    editorCanvas.addEventListener('mousedown', onStartDrag);
+    editorCanvas.addEventListener('mousemove', onDrag);
+    window.addEventListener('mouseup', onEndDrag);
+    editorCanvas.addEventListener('touchstart', onStartDrag, { passive: false });
+    editorCanvas.addEventListener('touchmove', onDrag, { passive: false });
+    window.addEventListener('touchend', onEndDrag);
+
+    // Cancel Button Click
+    btnCancelCrop.addEventListener('click', () => {
+      editorContainer.style.display = 'none';
+    });
+
+    // Solve Homography Matrix Systems
+    function solveHomography(D, S) {
+      const M = [];
+      const B = [];
+      for (let i = 0; i < 4; i++) {
+        const dx = D[i].x;
+        const dy = D[i].y;
+        const sx = S[i].x;
+        const sy = S[i].y;
+        M.push([ dx, dy, 1, 0, 0, 0, -dx * sx, -dy * sx ]);
+        B.push(sx);
+        M.push([ 0, 0, 0, dx, dy, 1, -dx * sy, -dy * sy ]);
+        B.push(sy);
+      }
+      return solveSystem8x8(M, B);
+    }
+
+    function solveSystem8x8(M, B) {
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        let maxEl = Math.abs(M[i][i]);
+        let maxRow = i;
+        for (let k = i + 1; k < n; k++) {
+          if (Math.abs(M[k][i]) > maxEl) {
+            maxEl = Math.abs(M[k][i]);
+            maxRow = k;
+          }
+        }
+        const tmpM = M[maxRow];
+        M[maxRow] = M[i];
+        M[i] = tmpM;
+        const tmpB = B[maxRow];
+        B[maxRow] = B[i];
+        B[i] = tmpB;
+        
+        if (Math.abs(M[i][i]) < 1e-9) return null;
+        for (let k = i + 1; k < n; k++) {
+          const c = -M[k][i] / M[i][i];
+          for (let j = i; j < n; j++) {
+            if (i === j) M[k][j] = 0;
+            else M[k][j] += c * M[i][j];
+          }
+          B[k] += c * B[i];
+        }
+      }
+      const X = new Array(n);
+      for (let i = n - 1; i >= 0; i--) {
+        X[i] = B[i] / M[i][i];
+        for (let k = i - 1; k >= 0; k--) {
+          B[k] -= M[k][i] * X[i];
+        }
+      }
+      return X;
+    }
+
+    // Apply Crop Warp Math (Inverse Map Pixel Fill)
+    btnApplyCrop.addEventListener('click', () => {
+      const S = cropPoints;
+      // Calculate average width & height of selected quadrilateral
+      const avgW = (Math.hypot(S[1].x - S[0].x, S[1].y - S[0].y) + Math.hypot(S[2].x - S[3].x, S[2].y - S[3].y)) / 2;
+      const avgH = (Math.hypot(S[3].x - S[0].x, S[3].y - S[0].y) + Math.hypot(S[2].x - S[1].x, S[2].y - S[1].y)) / 2;
+      
+      const destW = Math.max(50, Math.round(avgW));
+      const destH = Math.max(50, Math.round(avgH));
+      
+      const cropCanvas = document.createElement('canvas');
+      cropCanvas.width = destW;
+      cropCanvas.height = destH;
+      const ctxOut = cropCanvas.getContext('2d');
+      
+      const D = [
+        { x: 0, y: 0 },
+        { x: destW, y: 0 },
+        { x: destW, y: destH },
+        { x: 0, y: destH }
+      ];
+      
+      const hCoeff = solveHomography(D, S);
+      if (!hCoeff) {
+        alert("Warping failed: Invalid quadrilateral geometry.");
+        return;
+      }
+      
+      // Get snapped photo image pixels
+      const srcCanvas = document.createElement('canvas');
+      srcCanvas.width = capturedImage.width;
+      srcCanvas.height = capturedImage.height;
+      const ctxSrc = srcCanvas.getContext('2d');
+      ctxSrc.drawImage(capturedImage, 0, 0);
+      
+      const srcData = ctxSrc.getImageData(0, 0, capturedImage.width, capturedImage.height);
+      const srcPixels = srcData.data;
+      const srcW = capturedImage.width;
+      const srcH = capturedImage.height;
+      const dstData = ctxOut.createImageData(destW, destH);
+      const dstPixels = dstData.data;
+      
+      const [A, B, C, Dcoeff, E, F, G, Hcoeff] = hCoeff;
+      for (let y = 0; y < destH; y++) {
+        for (let x = 0; x < destW; x++) {
+          const den = G * x + Hcoeff * y + 1;
+          const xSrc = (A * x + B * y + C) / den;
+          const ySrc = (Dcoeff * x + E * y + F) / den;
+          const px = Math.round(xSrc);
+          const py = Math.round(ySrc);
+          const dstIdx = (y * destW + x) * 4;
+          
+          if (px >= 0 && px < srcW && py >= 0 && py < srcH) {
+            const srcIdx = (py * srcW + px) * 4;
+            dstPixels[dstIdx] = srcPixels[srcIdx];
+            dstPixels[dstIdx + 1] = srcPixels[srcIdx + 1];
+            dstPixels[dstIdx + 2] = srcPixels[srcIdx + 2];
+            dstPixels[dstIdx + 3] = srcPixels[srcIdx + 3];
+          } else {
+            dstPixels[dstIdx] = 0;
+            dstPixels[dstIdx + 1] = 0;
+            dstPixels[dstIdx + 2] = 0;
+            dstPixels[dstIdx + 3] = 0;
+          }
+        }
+      }
+      ctxOut.putImageData(dstData, 0, 0);
+      
+      // Generate flattened image URL
+      const croppedURL = cropCanvas.toDataURL('image/png');
+      
+      // Load preview
+      previewImage.src = croppedURL;
+      
+      // Hide Editor container & show Preview dialog
+      editorContainer.style.display = 'none';
+      previewModal.style.display = 'block';
+    });
+
+    // Preview Actions
+    btnClosePreview.addEventListener('click', () => {
+      previewModal.style.display = 'none';
+    });
+
+    // Save Marker & Start WebAR Tracking
+    btnSaveMarker.addEventListener('click', async () => {
+      btnSaveMarker.disabled = true;
+      btnSaveMarker.innerHTML = `⌛ Loading compiler...`;
+      
+      const croppedURL = previewImage.src;
+      
+      // Load cropped preview image into new image object for compiler
+      const markerImg = new Image();
+      markerImg.src = croppedURL;
+      
+      await new Promise((resolve) => {
+        markerImg.onload = () => resolve();
+      });
+      
+      try {
+        // 1. Instantiate MindAR Compiler class
+        const compiler = new window.MINDAR.IMAGE.Compiler();
+        
+        // 2. Compile image target at runtime
+        const dataList = await compiler.compileImageTargets([markerImg], (progress) => {
+          btnSaveMarker.innerHTML = `⌛ Compiling: ${Math.round(progress)}%`;
+        });
+        
+        // 3. Export compiled matrix data buffer
+        const buffer = await compiler.exportData();
+        const blob = new Blob([buffer], { type: 'application/octet-stream' });
+        const mindBlobUrl = URL.createObjectURL(blob);
+        
+        // Save cropped URL string in local storage for default loading
+        localStorage.setItem('auraar_marker_img', croppedURL);
+        
+        // Hide preview modal & reset bottom creation toggles
+        previewModal.style.display = 'none';
+        isAddMarkerActive = false;
+        btnToggleAddMarker.classList.remove('active');
+        targetGuide.style.display = 'none';
+        btnSnapTarget.style.display = 'none';
+        btnToggle.style.left = '50%';
+        
+        // 4. Launch MindAR Tracking
+        launchAR(mindBlobUrl);
+      } catch (err) {
+        console.error("MindAR compilation failure:", err);
+        alert("Marker compilation failed. Ensure the cropped target has strong contrast and rich textures (e.g. shapes, text, drawing details) to allow feature points extraction!");
+        btnSaveMarker.disabled = false;
+        btnSaveMarker.innerHTML = `Save Marker`;
+      }
+    });
+
+    // AR Mode Compiler runtime bootloader
+    async function autoLaunchAR(imgDataURL) {
+      arHintText.innerHTML = "⌛ Loading saved marker...";
+      arHint.style.display = 'block';
+      cvStatus.style.color = '#ffb700';
+      cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #ffb700; box-shadow: 0 0 10px #ffb700;"></span>⌛ Loading AR...';
+      
+      const markerImg = new Image();
+      markerImg.src = imgDataURL;
+      
+      await new Promise((resolve) => {
+        markerImg.onload = () => resolve();
+        markerImg.onerror = () => resolve();
+      });
+      
+      if (!markerImg.complete || markerImg.naturalWidth === 0) {
+        arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
+        cvStatus.style.color = '#39ff14';
+        cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ Active';
+        return;
+      }
+      
+      try {
+        const compiler = new window.MINDAR.IMAGE.Compiler();
+        const dataList = await compiler.compileImageTargets([markerImg], (progress) => {
+          cvStatus.innerHTML = `<span class="status-dot" style="background-color: #ffb700;"></span>⌛ Compiling: ${Math.round(progress)}%`;
+        });
+        const buffer = await compiler.exportData();
+        const blob = new Blob([buffer], { type: 'application/octet-stream' });
+        const mindBlobUrl = URL.createObjectURL(blob);
+        
+        cvStatus.style.color = '#39ff14';
+        cvStatus.innerHTML = '<span class="status-dot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ AR Running';
+        
+        arHint.style.display = 'none';
+        launchAR(mindBlobUrl);
+      } catch (err) {
+        console.error("Auto AR compilation failure:", err);
+        cvStatus.style.color = '#ff007f';
+        cvStatus.innerHTML = '<span class="status-dot" style="background-color: #ff007f;"></span>❌ Error';
+        arHintText.innerHTML = "Failed to load saved marker. Tap '+' to capture a new one.";
+      }
+    }
+
+    // WebAR Engine Control Loop
+    function launchAR(mindBlobUrl) {
+      // 1. Stop normal video stream to release webcam hardware
+      if (currentStream) {
+        currentStream.getTracks().forEach(track => track.stop());
+        currentStream = null;
+      }
+      
+      // 2. Hide only the raw HTML video feed to avoid duplicate cameras
+      video.style.display = 'none';
+      
+      // 3. Show AR view overlays (rendering behind buttons/panels via z-index 2)
+      const arSceneContainer = document.getElementById('arSceneContainer');
+      arSceneContainer.style.display = 'block';
+
+      
+      // 4. Inject standard A-Frame WebAR tracker scene
+      // When marker is detected in the real-world, it shows a rotating neon cyan 3D torus knot.
+      arSceneContainer.innerHTML = `
+        <a-scene 
+          embedded 
+          mindar-image="imageTargetSrc: ${mindBlobUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;" 
+          color-space="sRGB" 
+          renderer="colorManagement: true, physicallyCorrectLights: true" 
+          vr-mode-ui="enabled: false" 
+          device-orientation-permission-ui="enabled: false"
+          style="width: 100%; height: 100%;">
+          
+          <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+          
+          <a-entity mindar-image-target="targetIndex: 0">
+            <a-torus-knot 
+              position="0 0 0" 
+              radius="0.25" 
+              radius-tubular="0.05" 
+              color="#00f0ff" 
+              material="roughness: 0.15; metalness: 0.75;"
+              animation="property: rotation; to: 0 360 360; loop: true; dur: 4500">
+            </a-torus-knot>
+          </a-entity>
+        </a-scene>
+      `;
+      arSceneActive = true;
+    }
+
+
+
+    function stopAR() {
+      if (!arSceneActive) return;
+      
+      // 1. Destroy and clear A-Frame scene
+      const arSceneContainer = document.getElementById('arSceneContainer');
+      arSceneContainer.innerHTML = '';
+      arSceneContainer.style.display = 'none';
+      
+      // 2. Restore normal video stream visibility
+      video.style.display = 'block';
+      arSceneActive = false;
+      
+      // 3. Restart webcam feed
+      startCamera();
+    }
+
+    // 5. Geolocation (GPS) Tracking
+    if (navigator.geolocation) {
+      navigator.geolocation.watchPosition(
+        (position) => {
+          const lat = position.coords.latitude.toFixed(6);
+          const lng = position.coords.longitude.toFixed(6);
+          const acc = position.coords.accuracy.toFixed(1);
+          
+          valLat.textContent = `Lat: ${lat}`;
+          valLng.textContent = `Lng: ${lng}`;
+          valAcc.textContent = `Akurasi: ±${acc}m`;
+        },
+        (error) => {
+          console.error("GPS Error:", error);
+          valAcc.textContent = `GPS Error: ${error.message}`;
+          valAcc.style.color = "#ff007f";
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    } else {
+      valAcc.textContent = "GPS Not Supported";
+      valAcc.style.color = "#ff007f";
+    }
+
+    // 6. Compass orientation tracking
+    function updateCompass(heading) {
+      let normHeading = (heading + 360) % 360;
+      
+      valDegrees.textContent = `${Math.round(normHeading)}°`;
+      valDirection.textContent = getIndonesianDirection(normHeading);
+      
+      compassRose.style.transform = `rotate(${-normHeading}deg)`;
+    }
+
+    function initOrientation() {
+      if ('ondeviceorientationabsolute' in window) {
+        window.addEventListener('deviceorientationabsolute', (event) => {
+          if (event.alpha !== null) {
+            updateCompass(360 - event.alpha);
+          }
+        }, true);
+      } else if ('ondeviceorientation' in window) {
+        window.addEventListener('deviceorientation', (event) => {
+          if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
+            updateCompass(event.webkitCompassHeading);
+          } else if (event.alpha !== null) {
+            updateCompass(360 - event.alpha);
+          }
+        }, true);
+      } else {
+        valDirection.textContent = "No Magnetic Sensors";
+      }
+    }
+
+    // Sensor permissions check (iOS 13+ requirement)
+    function checkPermissions() {
+      if (
+        typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function'
+      ) {
+        sensorPrompt.style.display = 'block';
+      } else {
+        initOrientation();
+      }
+    }
+
+    btnGrantSensors.addEventListener('click', async () => {
+      try {
+        const response = await DeviceOrientationEvent.requestPermission();
+        if (response === 'granted') {
+          initOrientation();
+        } else {
+          valDirection.textContent = "Izin Ditolak";
+        }
+      } catch (err) {
+        console.error("Sensor Request Error:", err);
+      } finally {
+        sensorPrompt.style.display = 'none';
+      }
+    });
+
+    function dismissWarning() {
+      warningBanner.style.display = 'none';
+    }
+
+    // Bootloader: Check for saved marker, compile it and default to AR Mode immediately
+    // Bootloader: Default to AR Mode (unchecked) on page startup
+    window.addEventListener('load', async () => {
+      isAddMarkerActive = false;
+      btnToggleAddMarker.classList.remove('active');
+      targetGuide.style.display = 'none';
+      btnSnapTarget.style.display = 'none';
+      btnToggle.style.left = '50%';
+      
+      await startCamera(); // Initialize webcam stream
+      
+      const savedImg = localStorage.getItem('auraar_marker_img');
+      if (savedImg) {
+        autoLaunchAR(savedImg);
+      } else {
+        // No saved target, display scanner instructions
+        arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
+        arHint.style.display = 'block';
+      }
+    });
+    
+    checkPermissions();
+  </script>
 </body>
 </html>

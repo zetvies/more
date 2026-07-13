@@ -1,7 +1,7 @@
 // AuraAR Studio - Application Engine
 
 // Save original getUserMedia
-const originalGetUserMedia = navigator.mediaDevices.getUserMedia;
+const originalGetUserMedia = navigator.mediaDevices ? navigator.mediaDevices.getUserMedia : null;
 
 // Emulator State
 let emulatorState = {
@@ -15,6 +15,8 @@ let emulatorState = {
 // Global State
 let activeMarkers = [];
 let currentCapturedImage = null; // Original captured raw image
+let currentFacingMode = 'environment';
+let currentMode = 'ar';
 
 let webcamStream = null;
 let currentMindBlobUrl = null;
@@ -180,14 +182,32 @@ function playSound(type) {
 // 1. Camera Capture Logic
 // ----------------------------------------------------
 
+const btnSwitchCamera = document.getElementById('btnSwitchCamera');
+if (btnSwitchCamera) {
+  btnSwitchCamera.addEventListener('click', switchCamera);
+}
+
+async function switchCamera() {
+  playSound('click');
+  currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
+  if (webcamStream) {
+    stopCamera();
+    await startCamera();
+  }
+}
+
 async function startCamera() {
+  if (!navigator.mediaDevices) {
+    alert("Camera API blocked: Unsecured HTTP origin detected. Please connect via HTTPS (https://localhost:3001 or https://<ip>:3001)!");
+    return;
+  }
   playSound('click');
   try {
     const constraints = {
       video: {
-        width: { ideal: 640 },
-        height: { ideal: 640 },
-        facingMode: 'environment'
+        width: { ideal: 4096 }, // REMOVE RESOLUTION LIMIT (request maximum resolution)
+        height: { ideal: 2160 },
+        facingMode: currentFacingMode
       },
       audio: false
     };
@@ -198,6 +218,7 @@ async function startCamera() {
     // UI Update
     btnStartCamera.style.display = 'none';
     btnCapture.style.display = 'inline-flex';
+    if (btnSwitchCamera) btnSwitchCamera.style.display = 'inline-flex';
     cameraStatus.classList.add('active');
     cameraStatusText.textContent = "Camera Streaming";
     showFlash("Camera stream initialized!");
@@ -218,6 +239,7 @@ function stopCamera() {
   webcamVideo.srcObject = null;
   btnStartCamera.style.display = 'inline-flex';
   btnCapture.style.display = 'none';
+  if (btnSwitchCamera) btnSwitchCamera.style.display = 'none';
   cameraStatus.classList.remove('active');
   cameraStatusText.textContent = "Camera Inactive";
 }
@@ -238,14 +260,14 @@ function captureFrame() {
   const sx = (videoW - cropSize) / 2;
   const sy = (videoH - cropSize) / 2;
   
-  // We save markers as 384x384 squares for robust and fast compilation
-  captureCanvas.width = 384;
-  captureCanvas.height = 384;
+  // Preserve full native video crop size resolution (NO LIMIT!)
+  captureCanvas.width = Math.round(cropSize);
+  captureCanvas.height = Math.round(cropSize);
   
   const ctx = captureCanvas.getContext('2d');
   
-  // Draw raw camera feed directly (no scale/translate, matches physical reality)
-  ctx.drawImage(webcamVideo, sx, sy, cropSize, cropSize, 0, 0, 384, 384);
+  // Draw raw camera feed at native resolution
+  ctx.drawImage(webcamVideo, sx, sy, cropSize, cropSize, 0, 0, cropSize, cropSize);
   
   // Save raw image
   currentCapturedImage = captureCanvas.toDataURL('image/png');
@@ -624,7 +646,7 @@ btnCompileTarget.addEventListener('click', async () => {
     showFlash(`Compiled successfully! ${pointsCount} anchor points found.`);
     
     // Delay adding to list slightly so they see the points glow
-    setTimeout(() => {
+    setTimeout(async () => {
       // Add marker to list
       const marker = {
         id: Date.now(),
@@ -638,6 +660,9 @@ btnCompileTarget.addEventListener('click', async () => {
       
       activeMarkers.push(marker);
       updateMarkersLibraryUI();
+      
+      // Save and persist to Express / LocalStorage
+      await saveMarkerToBackend(marker);
       
       // Reset editor for next
       resetEditor();
@@ -739,7 +764,100 @@ function updateMarkersLibraryUI() {
   });
 }
 
-window.deleteMarker = function(id) {
+async function saveMarkerToBackend(marker) {
+  // 1. Save to LocalStorage first (local offline backup)
+  try {
+    const serializable = activeMarkers.map(({ imgElement, ...m }) => m);
+    localStorage.setItem('auraar_markers', JSON.stringify(serializable));
+  } catch (err) {
+    console.error("LocalStorage write error:", err);
+  }
+
+  // 2. Try saving to Express Server
+  try {
+    const { imgElement, ...serializableMarker } = marker;
+    const response = await fetch('/api/markers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(serializableMarker)
+    });
+    if (!response.ok) throw new Error('Express error');
+    showFlash("Marker saved (Cloud & Local).");
+  } catch (err) {
+    console.warn("Express save failed, using local offline storage:", err.message);
+    showFlash("Marker saved (Local Offline).");
+  }
+}
+
+async function deleteMarkerFromBackend(id) {
+  // 1. Save updated array to LocalStorage
+  try {
+    const serializable = activeMarkers.map(({ imgElement, ...m }) => m);
+    localStorage.setItem('auraar_markers', JSON.stringify(serializable));
+  } catch (err) {
+    console.error("LocalStorage write error:", err);
+  }
+
+  // 2. Try deleting on Express Server
+  try {
+    const response = await fetch(`/api/markers/${id}`, {
+      method: 'DELETE'
+    });
+    if (!response.ok) throw new Error('Express error');
+    
+    // Sync renamed sequences to Express Server
+    for (const m of activeMarkers) {
+      const { imgElement, ...serializableMarker } = m;
+      await fetch('/api/markers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(serializableMarker)
+      });
+    }
+  } catch (err) {
+    console.warn("Express delete failed, local changes synced offline:", err.message);
+  }
+}
+
+async function loadSavedMarkers() {
+  let markers = [];
+  
+  // 1. Try loading from Express Server first
+  try {
+    const response = await fetch('/api/markers');
+    if (!response.ok) throw new Error('Express server offline');
+    markers = await response.json();
+  } catch (err) {
+    console.info("Express server offline, loading local markers from browser storage...");
+    // 2. Fallback to LocalStorage
+    try {
+      const localData = localStorage.getItem('auraar_markers');
+      if (localData) {
+        markers = JSON.parse(localData);
+      }
+    } catch (localErr) {
+      console.error("Error reading from LocalStorage:", localErr);
+    }
+  }
+
+  // 3. Load into activeMarkers
+  activeMarkers = [];
+  for (const m of markers) {
+    const imgElement = new Image();
+    imgElement.src = m.compiledImage;
+    await new Promise((resolve) => {
+      imgElement.onload = () => resolve();
+      imgElement.onerror = () => resolve();
+    });
+    activeMarkers.push({
+      ...m,
+      imgElement
+    });
+  }
+  updateMarkersLibraryUI();
+}
+
+window.deleteMarker = async function(id) {
   playSound('click');
   activeMarkers = activeMarkers.filter(m => m.id !== id);
   // Rename remaining markers sequentially
@@ -748,6 +866,8 @@ window.deleteMarker = function(id) {
   });
   updateMarkersLibraryUI();
   showFlash("Marker removed.");
+  
+  await deleteMarkerFromBackend(id);
 };
 
 function showFlash(message) {
@@ -756,6 +876,32 @@ function showFlash(message) {
   setTimeout(() => {
     flashMessage.style.display = 'none';
   }, 3000);
+}
+
+function switchMode(mode) {
+  currentMode = mode;
+  document.body.className = mode === 'ar' ? 'mode-ar' : 'mode-editor';
+  
+  const btnAR = document.getElementById('btnModeAR');
+  const btnEditor = document.getElementById('btnModeEditor');
+  
+  if (mode === 'ar') {
+    btnAR.classList.add('active');
+    btnEditor.classList.remove('active');
+    stopCamera();
+    
+    // Automatically launch AR Engine if we have markers
+    if (activeMarkers.length > 0) {
+      launchAREngine();
+    }
+  } else if (mode === 'creation') {
+    btnAR.classList.remove('active');
+    btnEditor.classList.add('active');
+    stopAREngine();
+    
+    // Automatically open camera in editor mode
+    startCamera();
+  }
 }
 
 // ----------------------------------------------------
@@ -1255,7 +1401,9 @@ function stopAREngine() {
   }
   
   // Restore mediaDevices
-  navigator.mediaDevices.getUserMedia = originalGetUserMedia;
+  if (navigator.mediaDevices && originalGetUserMedia) {
+    navigator.mediaDevices.getUserMedia = originalGetUserMedia;
+  }
   
   // Revoke URL to save memory
   if (currentMindBlobUrl) {
@@ -1266,9 +1414,8 @@ function stopAREngine() {
   // Close drawer
   referenceDrawer.classList.remove('open');
   
-  // Restore editor state tabs
-  btnModeEditor.classList.add('active');
-  btnModeAR.classList.remove('active');
+  // Exiting AR mode returns user to Marker Creation
+  switchMode('creation');
 }
 
 // ----------------------------------------------------
@@ -1323,18 +1470,11 @@ btnStartCamera.addEventListener('click', startCamera);
 btnCapture.addEventListener('click', captureFrame);
 
 btnModeEditor.addEventListener('click', () => {
-  playSound('click');
-  btnModeEditor.classList.add('active');
-  btnModeAR.classList.remove('active');
-  stopAREngine();
+  switchMode('creation');
 });
 
 btnModeAR.addEventListener('click', () => {
-  if (activeMarkers.length > 0) {
-    btnModeEditor.classList.remove('active');
-    btnModeAR.classList.add('active');
-    launchAREngine();
-  }
+  switchMode('ar');
 });
 
 btnStopAR.addEventListener('click', stopAREngine);
@@ -1521,14 +1661,8 @@ function applyCropImage() {
     const avgW = (Math.hypot(S[1].x - S[0].x, S[1].y - S[0].y) + Math.hypot(S[2].x - S[3].x, S[2].y - S[3].y)) / 2;
     const avgH = (Math.hypot(S[3].x - S[0].x, S[3].y - S[0].y) + Math.hypot(S[2].x - S[1].x, S[2].y - S[1].y)) / 2;
     
-    let destW, destH;
-    if (avgW > avgH) {
-      destW = 384;
-      destH = Math.max(20, Math.round((avgH / avgW) * 384));
-    } else {
-      destH = 384;
-      destW = Math.max(20, Math.round((avgW / avgH) * 384));
-    }
+    const destW = Math.max(20, Math.round(avgW));
+    const destH = Math.max(20, Math.round(avgH));
     
     const cropCanvas = document.createElement('canvas');
     cropCanvas.width = destW;
@@ -1606,14 +1740,8 @@ function applyWarpImage() {
     const avgW = (Math.hypot(S[1].x - S[0].x, S[1].y - S[0].y) + Math.hypot(S[2].x - S[3].x, S[2].y - S[3].y)) / 2;
     const avgH = (Math.hypot(S[3].x - S[0].x, S[3].y - S[0].y) + Math.hypot(S[2].x - S[1].x, S[2].y - S[1].y)) / 2;
     
-    let destW, destH;
-    if (avgW > avgH) {
-      destW = 384;
-      destH = Math.max(20, Math.round((avgH / avgW) * 384));
-    } else {
-      destH = 384;
-      destW = Math.max(20, Math.round((avgW / avgH) * 384));
-    }
+    const destW = Math.max(20, Math.round(avgW));
+    const destH = Math.max(20, Math.round(avgH));
     
     const warpCanvas = document.createElement('canvas');
     warpCanvas.width = destW;
@@ -1779,7 +1907,12 @@ if (emuVideoFile) {
 }
 
 // Proactively run initialization
-window.addEventListener('load', () => {
+window.addEventListener('load', async () => {
   // Set default labels
-  updateMarkersLibraryUI();
+  await loadSavedMarkers();
+  if (activeMarkers.length > 0) {
+    switchMode('ar'); // Default to AR if markers exist
+  } else {
+    switchMode('creation'); // Auto-start in Creation mode if library is empty
+  }
 });
