@@ -1381,18 +1381,18 @@
           const colors = ["#00f0ff", "#ff007f", "#39ff14", "#ffff00", "#ff7f00", "#9b5de5"];
           const entityColor = colors[markerIndex % colors.length];
           
-          sceneHTML += `
-            <a-entity mindar-image-target="targetIndex: ${targetIndex}">
-              <a-torus-knot 
-                position="0 0 0" 
-                radius="0.25" 
-                radius-tubular="0.05" 
-                color="${entityColor}" 
-                material="roughness: 0.15; metalness: 0.75;"
-                animation="property: rotation; to: 0 360 360; loop: true; dur: 4500">
-              </a-torus-knot>
-            </a-entity>
-          `;
+            sceneHTML += `
+              <a-entity mindar-image-target="targetIndex: ${targetIndex}" visible="false">
+                <a-torus-knot 
+                  position="0 0 0" 
+                  radius="0.25" 
+                  radius-tubular="0.05" 
+                  color="${entityColor}" 
+                  material="roughness: 0.15; metalness: 0.75;"
+                  animation="property: rotation; to: 0 360 360; loop: true; dur: 4500">
+                </a-torus-knot>
+              </a-entity>
+            `;
         }
       });
       
