@@ -788,65 +788,8 @@
   </div>
 
   <script>
-    // Register A-Frame component to prevent duplicate entities from stacking on the same physical marker
-    if (typeof AFRAME !== 'undefined') {
-      AFRAME.registerComponent('anti-stack', {
-        tick: function () {
-          const targets = Array.from(document.querySelectorAll('[mindar-image-target]'));
-          const visibleTargets = targets.filter(t => t.object3D.visible);
-          
-          const groups = {};
-          visibleTargets.forEach(t => {
-            const attr = t.getAttribute('mindar-image-target');
-            const match = attr ? attr.match(/targetIndex:\s*(\d+)/) : null;
-            if (match) {
-              const targetIndex = parseInt(match[1]);
-              const markerIndex = Math.floor(targetIndex / 3);
-              if (!groups[markerIndex]) groups[markerIndex] = [];
-              groups[markerIndex].push({ el: t, index: targetIndex });
-            }
-          });
-          
-          Object.keys(groups).forEach(markerIndex => {
-            const list = groups[markerIndex];
-            if (list.length <= 1) {
-              list.forEach(item => {
-                const model = item.el.querySelector('a-torus-knot');
-                if (model) model.setAttribute('visible', 'true');
-              });
-              return;
-            }
-            
-            const positions = list.map(item => {
-              const p = new THREE.Vector3();
-              item.el.object3D.getWorldPosition(p);
-              return { item, pos: p };
-            });
-            
-            const toHide = new Set();
-            for (let i = 0; i < positions.length; i++) {
-              for (let j = i + 1; j < positions.length; j++) {
-                const d = positions[i].pos.distanceTo(positions[j].pos);
-                if (d < 0.12) { // 12cm distance threshold for stacking
-                  toHide.add(positions[j].item.index);
-                }
-              }
-            }
-            
-            list.forEach(item => {
-              const model = item.el.querySelector('a-torus-knot');
-              if (model) {
-                if (toHide.has(item.index)) {
-                  model.setAttribute('visible', 'false');
-                } else {
-                  model.setAttribute('visible', 'true');
-                }
-              }
-            });
-          });
-        }
-      });
-    }
+
+
 
     // Intercept and enforce HD constraints globally for all getUserMedia calls (including MindAR's camera startup)
     const originalGetUserMedia = navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices) : null;
@@ -1358,7 +1301,7 @@
       cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #ffb700; box-shadow: 0 0 10px #ffb700;"></span>⌛ Loading AR...';
       
       const images = [];
-      const MAX_COPIES_PER_MARKER = 3;
+      const MAX_COPIES_PER_MARKER = 1;
       
       for (let mIdx = 0; mIdx < imgList.length; mIdx++) {
         const markerImg = new Image();
@@ -1418,13 +1361,12 @@
       const arSceneContainer = document.getElementById('arSceneContainer');
       arSceneContainer.style.display = 'block';
       
-      const MAX_COPIES_PER_MARKER = 3;
+      const MAX_COPIES_PER_MARKER = 1;
       const totalTrackLimit = imgList.length * MAX_COPIES_PER_MARKER;
       
       // 4. Inject standard A-Frame WebAR tracker scene
       let sceneHTML = `
         <a-scene 
-          anti-stack
           embedded 
           mindar-image="imageTargetSrc: ${mindBlobUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; maxTrack: ${totalTrackLimit};" 
           color-space="sRGB" 
@@ -1443,7 +1385,7 @@
           const entityColor = colors[markerIndex % colors.length];
           
             sceneHTML += `
-              <a-entity mindar-image-target="targetIndex: ${targetIndex}" visible="false">
+              <a-entity mindar-image-target="targetIndex: ${targetIndex}">
                 <a-torus-knot 
                   position="0 0 0" 
                   radius="0.25" 
