@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AuraAR Studio - Dynamic WebAR Creator</title>
+  <link rel="stylesheet" href="styles.css">
+  
+  <!-- A-Frame and MindAR Scripts -->
+  <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+</head>
+<body>
+
+  <div class="app-container" id="appContainer">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-logo">A</div>
+        <h1 class="brand-title">AuraAR Studio</h1>
+        <span class="brand-badge">Image Target Edition</span>
+      </div>
+      
+      <div class="system-status">
+        <div class="status-indicator">
+          <div class="status-dot active" id="compilerStatus"></div>
+          <span>MindAR Compiler</span>
+        </div>
+        <div class="status-indicator">
+          <div class="status-dot" id="cameraStatus"></div>
+          <span id="cameraStatusText">Camera Inactive</span>
+        </div>
+        
+        <div class="camera-source-selector" style="display: flex; align-items: center; gap: 0.4rem; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: 20px; padding: 0.25rem 0.75rem; height: 38px;">
+          <span style="font-size: 0.8rem; color: var(--text-secondary); font-weight: 500; white-space: nowrap;">Camera Input:</span>
+          <select id="selectCameraInput" style="background: transparent; border: none; color: #fff; font-family: var(--font-display); font-size: 0.85rem; font-weight: 600; cursor: pointer; outline: none; padding-right: 0.5rem;">
+            <option value="webcam" style="background: var(--bg-primary); color: #fff;">Real Webcam</option>
+            <option value="emulate-marker" style="background: var(--bg-primary); color: #fff;">Emulator (Auto Target)</option>
+            <option value="emulate-video" style="background: var(--bg-primary); color: #fff;">Emulator (Upload Video)</option>
+          </select>
+        </div>
+        
+        <div class="mode-toggle-group">
+          <button class="btn-mode active" id="btnModeEditor">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            Studio Editor
+          </button>
+          <button class="btn-mode" id="btnModeAR" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+            Launch AR Engine
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace Main Panel -->
+    <main class="workspace" id="workspaceMain">
+      
+      <!-- Left Panel: Creator Workspace -->
+      <section class="panel-editor">
+        
+        <!-- Step 1: Capture Target -->
+        <div class="glass-card" id="cardCapture">
+          <h2 class="card-title">
+            <span>1. Capture Target Image</span>
+            <span class="number">Webcam/File</span>
+          </h2>
+          
+          <div class="capture-box">
+            <!-- Video Preview Grid -->
+            <div class="video-container" id="videoContainer">
+              <video class="video-element" id="webcamVideo" autoplay playsinline></video>
+              <div class="camera-overlay">
+                <div class="focus-square"></div>
+              </div>
+            </div>
+            
+            <div class="capture-controls">
+              <button class="btn-primary" id="btnStartCamera">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                Activate Camera
+              </button>
+              <button class="btn-primary" id="btnCapture" style="display: none;">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><circle cx="12" cy="12" r="3"></circle></svg>
+                Snap Marker
+              </button>
+              <button class="btn-secondary" id="btnUploadTrigger">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                Upload File
+              </button>
+              <input type="file" id="fileInput" accept="image/*" style="display: none;">
+            </div>
+          </div>
+        </div>
+        
+        <!-- Step 2: Tidy It Up / Image Processing -->
+        <div class="glass-card" id="cardEditor">
+          <h2 class="card-title">
+            <span>2. Tidy and Optimize</span>
+            <span class="number">Image Filters</span>
+          </h2>
+          
+          <div class="editor-layout">
+            <!-- Canvas Preview -->
+            <div style="display: flex; flex-direction: column; gap: 0.5rem; flex: 1;">
+              <div class="editor-canvas-container" id="canvasContainer">
+                <canvas class="editor-canvas" id="editorCanvas"></canvas>
+                <div class="editor-placeholder" id="editorPlaceholder">
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                  <span>Capture a marker to view editor</span>
+                </div>
+              </div>
+              
+              <!-- Edit Tools Bar -->
+              <div class="filter-btn-grid" id="editToolsBar" style="display: none; width: 100%;">
+                <button class="btn-secondary" id="btnCropMode" style="font-size: 0.8rem; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6.13 1L6 16a2 2 0 0 0 2 2h15"></path><path d="M1 6.13L16 6a2 2 0 0 1 2 2v15"></path></svg>
+                  Crop Target
+                </button>
+                <button class="btn-secondary" id="btnWarpMode" style="font-size: 0.8rem; height: 36px; display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6"></path><path d="M9 21H3v-6"></path><path d="M21 3l-7 7"></path><path d="M3 21l7-7"></path></svg>
+                  Skew Warp
+                </button>
+              </div>
+              
+              <!-- Edit Active Actions Bar -->
+              <div class="filter-btn-grid" id="editActionsBar" style="display: none; width: 100%;">
+                <button class="btn-primary" id="btnApplyEdit" style="background: var(--accent-pink); font-size: 0.8rem; height: 36px;">Apply</button>
+                <button class="btn-secondary" id="btnCancelEdit" style="font-size: 0.8rem; height: 36px;">Cancel</button>
+              </div>
+            </div>
+            
+            <!-- Process Controls -->
+            <div class="editor-controls">
+              <div class="control-group">
+                <label class="control-label" for="sliderContrast">
+                  <span>Contrast</span>
+                  <span class="control-value" id="valContrast">1.0x</span>
+                </label>
+                <input type="range" class="slider-input" id="sliderContrast" min="0.5" max="3" step="0.1" value="1">
+              </div>
+              
+              <div class="control-group">
+                <label class="control-label" for="sliderBrightness">
+                  <span>Brightness</span>
+                  <span class="control-value" id="valBrightness">0</span>
+                </label>
+                <input type="range" class="slider-input" id="sliderBrightness" min="-60" max="60" step="5" value="0">
+              </div>
+              
+              <div class="filter-btn-grid">
+                <button class="btn-secondary" id="btnSharpen">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 22 8.5 22 15.5 12 22 2 15.5 2 8.5 12 2"></polygon><line x1="12" y1="22" x2="12" y2="12"></line><line x1="12" y1="12" x2="22" y2="8.5"></line><line x1="12" y1="12" x2="2" y2="8.5"></line></svg>
+                  Sharpen Edges
+                </button>
+                <button class="btn-secondary" id="btnBinarize">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 2v20"></path></svg>
+                  Binarize (B&W)
+                </button>
+              </div>
+              
+              <div class="toggle-switch">
+                <span class="switch-label">Grayscale View</span>
+                <label class="switch">
+                  <input type="checkbox" id="toggleGrayscale">
+                  <span class="slider"></span>
+                </label>
+              </div>
+              
+              <button class="btn-secondary" id="btnResetFilters" style="margin-top: auto;">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2.5 2v6h6M21.5 22v-6h-6"></path><path d="M22 11.5A10 10 0 0 0 3.2 7.2L2.5 8M2 12.5a10 10 0 0 0 18.8 4.2l.7-.7"></path></svg>
+                Reset Image Filters
+              </button>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Step 3: AR Object Configuration -->
+        <div class="glass-card" id="cardModelConfig">
+          <h2 class="card-title">
+            <span>3. Set AR 3D Overlay</span>
+            <span class="number">Virtual Object</span>
+          </h2>
+          
+          <div class="config-grid">
+            <div class="control-group">
+              <label class="control-label" for="selectObjectType">Overlay Type</label>
+              <select class="form-select" id="selectObjectType">
+                <option value="box">3D Cube</option>
+                <option value="sphere">3D Sphere</option>
+                <option value="torus">3D Torus (Donut)</option>
+                <option value="cylinder">3D Cylinder</option>
+                <option value="text">3D Text Label</option>
+                <option value="model-dino">glTF Dino (Model)</option>
+                <option value="model-helmet">glTF SciFi Helmet</option>
+              </select>
+            </div>
+            
+            <div class="control-group" id="groupTextContent" style="display: none;">
+              <label class="control-label" for="inputTextContent">Text Text</label>
+              <input type="text" class="form-input" id="inputTextContent" value="AuraAR">
+            </div>
+            
+            <div class="control-group" id="groupColor">
+              <label class="control-label" for="colorPicker">Object Color</label>
+              <div class="color-picker-wrapper">
+                <input type="color" class="color-input" id="colorPicker" value="#00f0ff">
+                <span id="colorHexText" style="font-size: 0.85rem; font-family: monospace;">#00f0ff</span>
+              </div>
+            </div>
+            
+            <div class="control-group">
+              <label class="control-label" for="selectAnimation">Animation</label>
+              <select class="form-select" id="selectAnimation">
+                <option value="spin">Spin Rotation</option>
+                <option value="bounce">Bounce Up & Down</option>
+                <option value="float">Smooth Float</option>
+                <option value="spin-bounce">Spin & Bounce</option>
+                <option value="none">Static (No Motion)</option>
+              </select>
+            </div>
+            
+            <div class="control-group">
+              <label class="control-label" for="sliderObjectScale">
+                <span>Overlay Scale</span>
+                <span class="control-value" id="valObjectScale">0.5x</span>
+              </label>
+              <input type="range" class="slider-input" id="sliderObjectScale" min="0.1" max="2.0" step="0.1" value="0.5">
+            </div>
+          </div>
+          
+          <div style="margin-top: 1.5rem; display: flex; justify-content: flex-end;">
+            <button class="btn-primary" id="btnCompileTarget" disabled style="width: 100%; justify-content: center; height: 50px;">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+              Compile & Add to Active Markers
+            </button>
+          </div>
+        </div>
+        
+      </section>
+      
+      <!-- Right Panel: Active Library & Scene Tester -->
+      <section class="panel-library">
+        
+        <div class="glass-card" style="flex: 1; display: flex; flex-direction: column; min-height: 400px;">
+          <h2 class="card-title">
+            <span>Active Marker Library</span>
+            <span class="number" id="lblMarkerCount">0 Markers</span>
+          </h2>
+          
+          <!-- Marker Library Grid -->
+          <div class="targets-list" id="targetsList">
+            <!-- Dynamically populated target cards -->
+          </div>
+          
+          <!-- Empty State -->
+          <div class="empty-state" id="libraryEmptyState">
+            <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+            <h3>No Markers Created Yet</h3>
+            <p style="font-size: 0.9rem; max-width: 320px;">Use the editor on the left to capture a marker, adjust filters for tracking stability, set your 3D model, and compile it!</p>
+          </div>
+          
+          <!-- Instructions Guide -->
+          <div class="glass-card" style="margin-top: auto; background: rgba(255,255,255,0.01); border-color: rgba(255,255,255,0.03);">
+            <div class="instruction-box">
+              <h4 style="color: var(--accent-blue); margin-bottom: 0.5rem; display: flex; align-items: center; gap: 0.4rem;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                Quick Setup Guide
+              </h4>
+              <ol>
+                <li>Click <strong>Activate Camera</strong> and align a high-contrast drawing or target in the yellow dashed square, then click <strong>Snap Marker</strong>.</li>
+                <li>Tidy up the marker using filters. <strong>Sharpening</strong> and increasing <strong>Contrast</strong> helps the AR tracking engine detect more anchor points.</li>
+                <li>Select a 3D model overlay, customize its color and scale, and click <strong>Compile & Add</strong>.</li>
+                <li>Once added, click <strong>Launch AR Engine</strong>. Point your camera at your real-world marker, or use the <strong>Reference Sheet</strong> on another device!</li>
+              </ol>
+            </div>
+          </div>
+        </div>
+        
+      </section>
+      
+    </main>
+
+    <!-- AR Engine Fullscreen Overlay Container -->
+    <div class="ar-overlay-view" id="arOverlayView">
+      
+      <!-- WebAR Loading Screen -->
+      <div class="ar-loading" id="arLoadingScreen">
+        <div class="spinner"></div>
+        <div class="loading-text" id="arLoadingText">Analyzing Target Matrices...</div>
+        <div class="loading-progress-container">
+          <div class="loading-progress-bar" id="arLoadingProgressBar"></div>
+        </div>
+        <p style="color: var(--text-secondary); font-size: 0.85rem;" id="arLoadingProgressText">0% Complete</p>
+      </div>
+      
+      <!-- AR Heads-Up Display Controls -->
+      <div class="ar-hud">
+        <div class="hud-top">
+          <button class="btn-primary btn-danger" id="btnStopAR" style="box-shadow: 0 0 15px rgba(255,50,50,0.3);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+            Exit AR Studio
+          </button>
+          
+          <div class="hud-panel">
+            <span class="status-dot active"></span>
+            <span style="font-weight: 600; font-size: 0.85rem;" id="hudMarkerStatus">Active Targets: 1</span>
+          </div>
+        </div>
+        
+        <div class="hud-bottom">
+          <div class="hud-card">
+            <span class="hud-card-title" id="hudActiveTitle">System Tracking</span>
+            <span class="hud-card-desc" id="hudActiveDesc">Scan your marker image with the camera. Make sure lighting is balanced.</span>
+          </div>
+        </div>
+        
+        <!-- Toggle reference sheet -->
+        <button class="btn-primary btn-drawer-toggle" id="btnDrawerOpen">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="3" x2="9" y2="21"></line></svg>
+          Show Test Markers
+        </button>
+      </div>
+
+      <!-- Emulator Controls Panel (only visible when emulating camera) -->
+      <div class="emulator-panel" id="emulatorPanel" style="display: none;">
+        <div class="emulator-panel-header">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+          <span>Camera Emulator</span>
+        </div>
+        <div class="emulator-panel-body">
+          <div class="control-group" id="emuGroupTarget">
+            <label class="control-label" for="emuSelectTarget">Emulated Target</label>
+            <select class="form-select" id="emuSelectTarget" style="font-size: 0.8rem; padding: 4px 8px;"></select>
+          </div>
+          <div class="control-group" id="emuGroupVideo" style="display: none;">
+            <label class="control-label" for="emuVideoFile">Upload Mock Video</label>
+            <input type="file" id="emuVideoFile" accept="video/*" class="form-input" style="font-size: 0.8rem; padding: 4px;">
+          </div>
+          <div class="toggle-switch" style="padding: 0.5rem 0.75rem;">
+            <span class="switch-label" style="font-size: 0.8rem;">Simulate Wobble</span>
+            <label class="switch">
+              <input type="checkbox" id="emuToggleWobble" checked>
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="control-group" id="emuGroupWobbleSpeed">
+            <label class="control-label" for="emuSliderSpeed">
+              <span>Wobble Speed</span>
+              <span class="control-value" id="emuValSpeed">1.0x</span>
+            </label>
+            <input type="range" class="slider-input" id="emuSliderSpeed" min="0.2" max="3.0" step="0.1" value="1.0">
+          </div>
+        </div>
+      </div>
+
+      <!-- Slide out Reference Drawer (for scanning target markers) -->
+      <div class="reference-drawer" id="referenceDrawer">
+        <div class="drawer-header">
+          <h3 style="display: flex; align-items: center; gap: 0.5rem;">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+            Scan Sheet
+          </h3>
+          <button class="drawer-close" id="btnDrawerClose">&times;</button>
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-secondary); line-height: 1.4;">Point your camera at these markers to test. You can show them on your phone, or print them!</p>
+        <div class="drawer-targets-grid" id="drawerTargetsGrid">
+          <!-- Dynamically populated reference images -->
+        </div>
+      </div>
+      
+      <!-- Sub-container where the dynamically built <a-scene> will be injected -->
+      <div id="arSceneContainer" style="width: 100%; height: 100%;"></div>
+      
+    </div>
+  </div>
+
+  <!-- Flash messages -->
+  <div class="flash-message" id="flashMessage">Target added successfully!</div>
+
+  <!-- Main JavaScript File -->
+  <script src="app.js"></script>
+</body>
+</html>
