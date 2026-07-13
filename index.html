@@ -696,6 +696,13 @@
       <!-- Hidden CV engine indicator to keep JavaScript stable -->
       <span id="cvStatus" style="display: none;"></span>
 
+      <!-- Reset button for multiple markers -->
+      <div class="info-section" style="border-left: 1px solid rgba(255, 255, 255, 0.15); padding-left: 0.75rem; justify-content: center; align-items: center;">
+        <button id="btnClearMarkers" style="background: rgba(255, 0, 127, 0.15); border: 1px solid #ff007f; color: #ff007f; padding: 4px 8px; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.6rem; transition: all 0.2s;" title="Clear all saved markers">
+          🗑️ RESET
+        </button>
+      </div>
+
       <!-- Compass & Direction -->
       <div class="compass-container">
         <div class="info-section" style="text-align: right; min-width: 140px;">
@@ -781,6 +788,27 @@
   </div>
 
   <script>
+    // Intercept and enforce HD constraints globally for all getUserMedia calls (including MindAR's camera startup)
+    const originalGetUserMedia = navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices) : null;
+    if (navigator.mediaDevices && originalGetUserMedia) {
+      navigator.mediaDevices.getUserMedia = async function(constraints) {
+        if (constraints && constraints.video) {
+          if (typeof constraints.video === 'object') {
+            constraints.video.width = { ideal: 1920 };
+            constraints.video.height = { ideal: 1080 };
+            constraints.video.facingMode = currentFacingMode;
+          } else {
+            constraints.video = {
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+              facingMode: currentFacingMode
+            };
+          }
+        }
+        return originalGetUserMedia(constraints);
+      };
+    }
+
     const video = document.getElementById('cameraStream');
     const btnToggle = document.getElementById('btnToggleCamera');
     const btnToggleUI = document.getElementById('btnToggleUI');
@@ -881,10 +909,15 @@
       currentFacingMode = currentFacingMode === 'environment' ? 'user' : 'environment';
       if (arSceneActive) {
         // If AR is active, hot-restart AR with the new camera constraint
-        const savedImg = localStorage.getItem('auraar_marker_img');
+        let savedImgList = [];
+        try {
+          savedImgList = JSON.parse(localStorage.getItem('auraar_markers') || '[]');
+        } catch(e) {
+          savedImgList = [];
+        }
         stopAR();
-        if (savedImg) {
-          autoLaunchAR(savedImg);
+        if (savedImgList.length > 0) {
+          autoLaunchAR(savedImgList);
         }
       } else {
         startCamera();
@@ -932,10 +965,15 @@
         // Reset camera switch button position
         btnToggle.style.left = '50%';
         
-        // Return to AR mode if we have a saved target
-        const savedImg = localStorage.getItem('auraar_marker_img');
-        if (savedImg) {
-          autoLaunchAR(savedImg);
+        // Return to AR mode if we have saved targets
+        let savedImgList = [];
+        try {
+          savedImgList = JSON.parse(localStorage.getItem('auraar_markers') || '[]');
+        } catch(e) {
+          savedImgList = [];
+        }
+        if (savedImgList.length > 0) {
+          autoLaunchAR(savedImgList);
         } else {
           arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
           arHint.style.display = 'block';
@@ -1192,7 +1230,7 @@
       previewModal.style.display = 'none';
     });
 
-    // Save Marker & Start WebAR Tracking
+    // Save Marker & Start WebAR Tracking (Compiling newly created target)
     btnSaveMarker.addEventListener('click', async () => {
       btnSaveMarker.disabled = true;
       btnSaveMarker.innerHTML = `⌛ Loading compiler...`;
@@ -1211,18 +1249,20 @@
         // 1. Instantiate MindAR Compiler class
         const compiler = new window.MINDAR.IMAGE.Compiler();
         
-        // 2. Compile image target at runtime
-        const dataList = await compiler.compileImageTargets([markerImg], (progress) => {
-          btnSaveMarker.innerHTML = `⌛ Compiling: ${Math.round(progress)}%`;
+        // 2. Compile image target at runtime (just to verify validity)
+        await compiler.compileImageTargets([markerImg], (progress) => {
+          btnSaveMarker.innerHTML = `⌛ Checking: ${Math.round(progress)}%`;
         });
         
-        // 3. Export compiled matrix data buffer
-        const buffer = await compiler.exportData();
-        const blob = new Blob([buffer], { type: 'application/octet-stream' });
-        const mindBlobUrl = URL.createObjectURL(blob);
-        
-        // Save cropped URL string in local storage for default loading
-        localStorage.setItem('auraar_marker_img', croppedURL);
+        // Save cropped URL into local storage markers array
+        let savedImgList = [];
+        try {
+          savedImgList = JSON.parse(localStorage.getItem('auraar_markers') || '[]');
+        } catch(e) {
+          savedImgList = [];
+        }
+        savedImgList.push(croppedURL);
+        localStorage.setItem('auraar_markers', JSON.stringify(savedImgList));
         
         // Hide preview modal & reset bottom creation toggles
         previewModal.style.display = 'none';
@@ -1232,8 +1272,8 @@
         btnSnapTarget.style.display = 'none';
         btnToggle.style.left = '50%';
         
-        // 4. Launch MindAR Tracking
-        launchAR(mindBlobUrl);
+        // 4. Launch MindAR Tracking with all saved markers compiled!
+        autoLaunchAR(savedImgList);
       } catch (err) {
         console.error("MindAR compilation failure:", err);
         alert("Marker compilation failed. Ensure the cropped target has strong contrast and rich textures (e.g. shapes, text, drawing details) to allow feature points extraction!");
@@ -1243,30 +1283,47 @@
     });
 
     // AR Mode Compiler runtime bootloader
-    async function autoLaunchAR(imgDataURL) {
-      arHintText.innerHTML = "⌛ Loading saved marker...";
-      arHint.style.display = 'block';
-      cvStatus.style.color = '#ffb700';
-      cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #ffb700; box-shadow: 0 0 10px #ffb700;"></span>⌛ Loading AR...';
-      
-      const markerImg = new Image();
-      markerImg.src = imgDataURL;
-      
-      await new Promise((resolve) => {
-        markerImg.onload = () => resolve();
-        markerImg.onerror = () => resolve();
-      });
-      
-      if (!markerImg.complete || markerImg.naturalWidth === 0) {
+    async function autoLaunchAR(imgList) {
+      if (!imgList || imgList.length === 0) {
         arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
+        arHint.style.display = 'block';
         cvStatus.style.color = '#39ff14';
         cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ Active';
         return;
       }
       
+      arHintText.innerHTML = `⌛ Compiling ${imgList.length} markers...`;
+      arHint.style.display = 'block';
+      cvStatus.style.color = '#ffb700';
+      cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #ffb700; box-shadow: 0 0 10px #ffb700;"></span>⌛ Loading AR...';
+      
+      const images = [];
+      const MAX_COPIES_PER_MARKER = 3;
+      
+      for (let mIdx = 0; mIdx < imgList.length; mIdx++) {
+        const markerImg = new Image();
+        markerImg.src = imgList[mIdx];
+        
+        await new Promise((resolve) => {
+          markerImg.onload = () => resolve();
+          markerImg.onerror = () => resolve();
+        });
+        
+        if (markerImg.complete && markerImg.naturalWidth > 0) {
+          for (let i = 0; i < MAX_COPIES_PER_MARKER; i++) {
+            images.push(markerImg);
+          }
+        }
+      }
+      
+      if (images.length === 0) {
+        arHintText.innerHTML = "No valid markers. Tap '+' in bottom-left to create one.";
+        return;
+      }
+      
       try {
         const compiler = new window.MINDAR.IMAGE.Compiler();
-        const dataList = await compiler.compileImageTargets([markerImg], (progress) => {
+        const dataList = await compiler.compileImageTargets(images, (progress) => {
           cvStatus.innerHTML = `<span class="status-dot" style="background-color: #ffb700;"></span>⌛ Compiling: ${Math.round(progress)}%`;
         });
         const buffer = await compiler.exportData();
@@ -1274,10 +1331,10 @@
         const mindBlobUrl = URL.createObjectURL(blob);
         
         cvStatus.style.color = '#39ff14';
-        cvStatus.innerHTML = '<span class="status-dot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ AR Running';
+        cvStatus.innerHTML = `<span class="status-dot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ Tracking ${imgList.length} Targets`;
         
         arHint.style.display = 'none';
-        launchAR(mindBlobUrl);
+        launchAR(mindBlobUrl, imgList);
       } catch (err) {
         console.error("Auto AR compilation failure:", err);
         cvStatus.style.color = '#ff007f';
@@ -1287,7 +1344,7 @@
     }
 
     // WebAR Engine Control Loop
-    function launchAR(mindBlobUrl) {
+    function launchAR(mindBlobUrl, imgList) {
       // 1. Stop normal video stream to release webcam hardware
       if (currentStream) {
         currentStream.getTracks().forEach(track => track.stop());
@@ -1300,14 +1357,15 @@
       // 3. Show AR view overlays (rendering behind buttons/panels via z-index 2)
       const arSceneContainer = document.getElementById('arSceneContainer');
       arSceneContainer.style.display = 'block';
-
+      
+      const MAX_COPIES_PER_MARKER = 3;
+      const totalTrackLimit = imgList.length * MAX_COPIES_PER_MARKER;
       
       // 4. Inject standard A-Frame WebAR tracker scene
-      // When marker is detected in the real-world, it shows a rotating neon cyan 3D torus knot.
-      arSceneContainer.innerHTML = `
+      let sceneHTML = `
         <a-scene 
           embedded 
-          mindar-image="imageTargetSrc: ${mindBlobUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no;" 
+          mindar-image="imageTargetSrc: ${mindBlobUrl}; autoStart: true; uiLoading: no; uiError: no; uiScanning: no; maxTrack: ${totalTrackLimit};" 
           color-space="sRGB" 
           renderer="colorManagement: true, physicallyCorrectLights: true" 
           vr-mode-ui="enabled: false" 
@@ -1315,23 +1373,33 @@
           style="width: 100%; height: 100%;">
           
           <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
-          
-          <a-entity mindar-image-target="targetIndex: 0">
-            <a-torus-knot 
-              position="0 0 0" 
-              radius="0.25" 
-              radius-tubular="0.05" 
-              color="#00f0ff" 
-              material="roughness: 0.15; metalness: 0.75;"
-              animation="property: rotation; to: 0 360 360; loop: true; dur: 4500">
-            </a-torus-knot>
-          </a-entity>
-        </a-scene>
       `;
+      
+      imgList.forEach((imgUrl, markerIndex) => {
+        for (let i = 0; i < MAX_COPIES_PER_MARKER; i++) {
+          const targetIndex = markerIndex * MAX_COPIES_PER_MARKER + i;
+          const colors = ["#00f0ff", "#ff007f", "#39ff14", "#ffff00", "#ff7f00", "#9b5de5"];
+          const entityColor = colors[markerIndex % colors.length];
+          
+          sceneHTML += `
+            <a-entity mindar-image-target="targetIndex: ${targetIndex}">
+              <a-torus-knot 
+                position="0 0 0" 
+                radius="0.25" 
+                radius-tubular="0.05" 
+                color="${entityColor}" 
+                material="roughness: 0.15; metalness: 0.75;"
+                animation="property: rotation; to: 0 360 360; loop: true; dur: 4500">
+              </a-torus-knot>
+            </a-entity>
+          `;
+        }
+      });
+      
+      sceneHTML += `</a-scene>`;
+      arSceneContainer.innerHTML = sceneHTML;
       arSceneActive = true;
     }
-
-
 
     function stopAR() {
       if (!arSceneActive) return;
@@ -1434,7 +1502,19 @@
       warningBanner.style.display = 'none';
     }
 
-    // Bootloader: Check for saved marker, compile it and default to AR Mode immediately
+    // Clear Saved Markers Listener
+    const btnClearMarkers = document.getElementById('btnClearMarkers');
+    btnClearMarkers.addEventListener('click', () => {
+      if (confirm("Reset markers library? This will delete all saved markers.")) {
+        localStorage.removeItem('auraar_markers');
+        stopAR();
+        arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
+        arHint.style.display = 'block';
+        cvStatus.style.color = '#39ff14';
+        cvStatus.innerHTML = '<span class="status-dot" id="cvStatusDot" style="background-color: #39ff14; box-shadow: 0 0 10px #39ff14;"></span>⚡ Active';
+      }
+    });
+
     // Bootloader: Default to AR Mode (unchecked) on page startup
     window.addEventListener('load', async () => {
       isAddMarkerActive = false;
@@ -1445,9 +1525,15 @@
       
       await startCamera(); // Initialize webcam stream
       
-      const savedImg = localStorage.getItem('auraar_marker_img');
-      if (savedImg) {
-        autoLaunchAR(savedImg);
+      let savedImgList = [];
+      try {
+        savedImgList = JSON.parse(localStorage.getItem('auraar_markers') || '[]');
+      } catch(e) {
+        savedImgList = [];
+      }
+      
+      if (savedImgList.length > 0) {
+        autoLaunchAR(savedImgList);
       } else {
         // No saved target, display scanner instructions
         arHintText.innerHTML = "No marker saved. Tap '+' in bottom-left to create one.";
